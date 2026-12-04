@@ -46,3 +46,7 @@ following free/open-license sources:
 - fart_11_wet_rumble.ogg
   Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Wet_fart_tummy_rumbles.ogg
   License: Public Domain
+
+- cash_register.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Cash_register.ogg
+  License: Public Domain

@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" path="res://scenes/a6m2_zero.tscn" id="6_a6m2_zero"]
 [ext_resource type="Script" path="res://scripts/ship.gd" id="6_ship"]
 [ext_resource type="PackedScene" path="res://scenes/red_bird_event.tscn" id="7_red_bird"]
+[ext_resource type="PackedScene" path="res://scenes/schemer_event.tscn" id="8_schemer"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_poolrooms"]
 sky_top_color = Color(0.76, 0.88, 0.92, 1)
@@ -328,6 +329,8 @@ gizmo_extents = 2.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 7.8, -117)
 
 [node name="RedBirdEvent" parent="." instance=ExtResource("7_red_bird")]
+
+[node name="SchemerEvent" parent="." instance=ExtResource("8_schemer")]
 
 [node name="ShipSynchronizer" type="MultiplayerSynchronizer" parent="Battleship"]
 replication_config = SubResource("SceneReplicationConfig_ship")

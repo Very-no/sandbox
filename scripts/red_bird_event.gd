@@ -22,6 +22,8 @@ const FART_PATHS: PackedStringArray = [
 @export var min_delay_seconds := 5.0
 @export var display_duration := 2.6
 @export var max_display_duration := 4.8
+## Minimum quiet gap (seconds) after another popup event finishes before this one can fire.
+@export var event_gap_seconds := 4.0
 @export var distance_from_camera := 2.35
 @export var bird_scale := 0.85
 
@@ -37,11 +39,14 @@ var _triggered_this_window := false
 var _showing := false
 var _show_elapsed := 0.0
 var _active_duration := 2.6
+var _server_active_timer := 0.0
+var _last_ended_msec := -999999
 var _pop_scale := 0.0
 var _puff_mesh: SphereMesh
 
 
 func _ready() -> void:
+	add_to_group("popup_events")
 	bird_pivot.visible = false
 	bird_pivot.top_level = true
 
@@ -78,17 +83,43 @@ func _pick_random_sound_index() -> int:
 	return idx
 
 
+func is_popup_active() -> bool:
+	return _showing or _server_active_timer > 0.0
+
+
+func seconds_since_ended() -> float:
+	if is_popup_active():
+		return 0.0
+	return (Time.get_ticks_msec() - _last_ended_msec) / 1000.0
+
+
+func _another_popup_busy() -> bool:
+	for ev in get_tree().get_nodes_in_group("popup_events"):
+		if ev == self:
+			continue
+		if ev.has_method("is_popup_active") and ev.is_popup_active():
+			return true
+		if ev.has_method("seconds_since_ended") and ev.seconds_since_ended() < event_gap_seconds:
+			return true
+	return false
+
+
 func _process(delta: float) -> void:
+	if _server_active_timer > 0.0:
+		_server_active_timer = maxf(_server_active_timer - delta, 0.0)
+		if _server_active_timer <= 0.0 and not _showing:
+			_last_ended_msec = Time.get_ticks_msec()
+
 	# Server schedules one random appearance per 1-minute window while players are in-game.
 	if multiplayer != null and multiplayer.is_server():
 		if get_tree().get_nodes_in_group("player").size() > 0:
 			_window_elapsed += delta
-			if not _triggered_this_window and _window_elapsed >= _trigger_at:
+			if not _triggered_this_window and _window_elapsed >= _trigger_at and not _another_popup_busy():
 				_triggered_this_window = true
 				var idx := _pick_random_sound_index()
 				var pitch := randf_range(0.92, 1.1)
 				_trigger_appearance.rpc(idx, pitch)
-			if _window_elapsed >= window_seconds:
+			if _window_elapsed >= window_seconds and _triggered_this_window and not is_popup_active():
 				_roll_next_window()
 		else:
 			_window_elapsed = 0.0
@@ -97,18 +128,28 @@ func _process(delta: float) -> void:
 		_update_active_appearance(delta)
 
 
-## Public helper to trigger the event immediately (host or local test).
-func trigger_now() -> void:
+## Public helper to trigger the event immediately (respects mutual exclusion unless forced).
+func trigger_now(force := false) -> bool:
+	if not force and _another_popup_busy():
+		return false
 	var idx := _pick_random_sound_index()
 	var pitch := randf_range(0.92, 1.1)
 	if multiplayer != null and multiplayer.is_server():
 		_trigger_appearance.rpc(idx, pitch)
 	else:
 		_trigger_appearance(idx, pitch)
+	return true
 
 
 @rpc("authority", "call_local", "reliable")
 func _trigger_appearance(sound_idx: int, pitch_scale: float) -> void:
+	var stream: AudioStream = null
+	if sound_idx >= 0 and sound_idx < _fart_streams.size():
+		stream = _fart_streams[sound_idx]
+	var clip_len := stream.get_length() / maxf(pitch_scale, 0.5) if stream != null else display_duration
+	_active_duration = clampf(clip_len + 0.45, display_duration, max_display_duration)
+	_server_active_timer = _active_duration
+
 	var cam := _active_game_camera()
 	if cam == null:
 		return
@@ -119,13 +160,10 @@ func _trigger_appearance(sound_idx: int, pitch_scale: float) -> void:
 	bird_pivot.visible = true
 	_position_in_front_of_camera(cam, 0.0)
 
-	if sound_idx >= 0 and sound_idx < _fart_streams.size():
-		fart_player.stream = _fart_streams[sound_idx]
+	if stream != null:
+		fart_player.stream = stream
 	fart_player.pitch_scale = pitch_scale
 	fart_player.play()
-
-	var clip_len := fart_player.stream.get_length() / maxf(pitch_scale, 0.5) if fart_player.stream != null else display_duration
-	_active_duration = clampf(clip_len + 0.45, display_duration, max_display_duration)
 	_spawn_fart_cloud(bird_pivot.global_position, cam.global_basis.z)
 
 
@@ -134,6 +172,8 @@ func _update_active_appearance(delta: float) -> void:
 	var cam := _active_game_camera()
 	if cam == null or _show_elapsed >= _active_duration:
 		_showing = false
+		_server_active_timer = 0.0
+		_last_ended_msec = Time.get_ticks_msec()
 		bird_pivot.visible = false
 		return
 

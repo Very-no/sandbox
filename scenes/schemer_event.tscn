@@ -1,0 +1,52 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/schemer_event.gd" id="1_script"]
+[ext_resource type="PackedScene" uid="uid://thlsoobyqjtv" path="res://assets/models/schemer/schemer.glb" id="2_schemer"]
+[ext_resource type="AudioStream" uid="uid://0ufofvwq1kgt" path="res://assets/audio/minus_500_1.ogg" id="3_voice"]
+[ext_resource type="AudioStream" uid="uid://dltu5lrtjhvig" path="res://assets/audio/cash_register.ogg" id="4_register"]
+
+[node name="SchemerEvent" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="SchemerPivot" type="Node3D" parent="."]
+visible = false
+
+[node name="Model" parent="SchemerPivot" instance=ExtResource("2_schemer")]
+
+[node name="SchemerLight" type="OmniLight3D" parent="SchemerPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 1.3)
+light_color = Color(1, 0.92, 0.72, 1)
+light_energy = 1.8
+omni_range = 6.0
+
+[node name="VoicePlayer" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_voice")
+volume_db = 2.0
+
+[node name="RegisterPlayer" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("4_register")
+volume_db = 3.0
+
+[node name="PopupHUD" type="CanvasLayer" parent="."]
+
+[node name="MinusLabel" type="Label" parent="PopupHUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -180.0
+offset_right = 200.0
+offset_bottom = -96.0
+grow_horizontal = 2
+grow_vertical = 2
+pivot_offset = Vector2(200, 42)
+theme_override_colors/font_color = Color(1, 0.25, 0.2, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.05, 0.05, 0.95)
+theme_override_constants/outline_size = 10
+theme_override_font_sizes/font_size = 64
+text = "-$500"
+horizontal_alignment = 1
+vertical_alignment = 1
