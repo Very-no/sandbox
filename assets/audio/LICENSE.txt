@@ -50,3 +50,15 @@ following free/open-license sources:
 - cash_register.ogg
   Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Cash_register.ogg
   License: Public Domain
+
+- hotdog_shot_1_pop.ogg
+  Source: OpenGameArt ("3 Pop Sounds") — https://opengameart.org/content/3-pop-sounds
+  License: CC0 / Free OpenGameArt Audio
+
+- hotdog_shot_2_squish.ogg
+  Source: OpenGameArt ("8 Wet Squish, Slurp Impacts") — https://opengameart.org/content/8-wet-squish-slurp-impacts
+  License: CC0 / Free OpenGameArt Audio
+
+- hotdog_shot_3_boing.ogg
+  Source: OpenGameArt ("Boing") — https://opengameart.org/content/boing
+  License: CC0 / Free OpenGameArt Audio

@@ -10,10 +10,15 @@ extends Node3D
 const DEFAULT_PORT := 7777
 const MAX_CLIENTS := 8
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
+const ZERO_SCENE := preload("res://scenes/a6m2_zero.tscn")
 
 @onready var players: Node3D = $Players
 @onready var spawner: MultiplayerSpawner = $PlayerSpawner
+@onready var spawned_planes: Node3D = $SpawnedPlanes
+@onready var plane_spawner: MultiplayerSpawner = $PlaneSpawner
 @onready var battleship: Ship = $Battleship
+
+var _plane_spawn_seq := 0
 @onready var spawn_point: Marker3D = $Battleship/SpawnPoint
 @onready var menu: Control = $UI/Menu
 @onready var ip_edit: LineEdit = %IpEdit
@@ -25,6 +30,7 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 
 func _ready() -> void:
 	spawner.spawn_function = _spawn_player
+	plane_spawner.spawn_function = _spawn_plane
 	host_button.pressed.connect(host)
 	join_button.pressed.connect(join)
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -115,10 +121,49 @@ func _spawn_player(data: Dictionary) -> Node:
 	return player
 
 
+## Any peer can press P to spawn a fresh A6M2 Zero in mid-air and immediately fly it.
+@rpc("any_peer", "call_local", "reliable")
+func request_spawn_plane(peer_id: int, spawn_pos: Vector3, spawn_yaw: float) -> void:
+	if not multiplayer.is_server():
+		return
+	# Don't spawn another plane if this player is already piloting one.
+	for ac in get_tree().get_nodes_in_group("aircraft"):
+		if ac.get("pilot_id") == peer_id:
+			return
+	_plane_spawn_seq += 1
+	var plane_name := "Zero_%d_%d" % [peer_id, _plane_spawn_seq]
+	var plane := plane_spawner.spawn({
+		"name": plane_name,
+		"position": spawn_pos,
+		"yaw": spawn_yaw,
+		"airborne": true,
+	})
+	if plane != null:
+		# Defer one frame so MultiplayerSpawner finishes creating the node on clients.
+		_enter_spawned_plane.call_deferred(plane, peer_id)
+
+
+func _enter_spawned_plane(plane: Node, peer_id: int) -> void:
+	if is_instance_valid(plane) and plane.has_method("request_enter"):
+		plane.request_enter(peer_id)
+
+
+func _spawn_plane(data: Dictionary) -> Node:
+	var plane := ZERO_SCENE.instantiate()
+	plane.name = str(data.name)
+	plane.position = data.position
+	plane.rotation = Vector3(0.0, float(data.yaw), 0.0)
+	if data.get("airborne", false) and plane.has_method("start_airborne"):
+		plane.start_airborne()
+	return plane
+
+
 func _leave_game(message: String) -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	for player in players.get_children():
 		player.queue_free()
+	for plane in spawned_planes.get_children():
+		plane.queue_free()
 	$MenuCamera.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.show()

@@ -4,8 +4,16 @@
 [ext_resource type="PackedScene" uid="uid://sj1bselmokb4" path="res://assets/models/karen/karen.glb" id="2_model"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_karen"]
-radius = 0.35
-height = 1.85
+radius = 0.45
+height = 1.9
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_karen"]
+properties/0/path = NodePath(".:health")
+properties/0/spawn = true
+properties/0/replication_mode = 2
+properties/1/path = NodePath(".:is_dead")
+properties/1/spawn = true
+properties/1/replication_mode = 2
 
 [node name="KarenNPC" type="Node3D"]
 script = ExtResource("1_script")
@@ -19,7 +27,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
 sync_to_physics = false
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Body"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.92, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
 shape = SubResource("CapsuleShape3D_karen")
 
 [node name="VoicePlayer" type="AudioStreamPlayer3D" parent="."]
@@ -27,3 +35,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 volume_db = 3.0
 unit_size = 24.0
 max_distance = 160.0
+
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="."]
+replication_config = SubResource("SceneReplicationConfig_karen")

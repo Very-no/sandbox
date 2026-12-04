@@ -56,6 +56,7 @@ var _cockpit_view := false
 var _manual_gear := false
 var _gear_target := 1.0
 var _airborne := false
+var _start_airborne := false
 
 ## Smooth arcade aim angles (target vs smoothed current)
 var _target_yaw := 0.0
@@ -160,10 +161,22 @@ func _ready() -> void:
 	if multiplayer:
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 
+	if _start_airborne:
+		_airborne = true
+		air_speed = min_cruise_speed + 8.0
+		throttle = clampf(air_speed / max_cruise_speed, 0.0, 1.0)
+		gear_deployed = 0.0
+		_gear_target = 0.0
+
 	_apply_gear_pose()
 	_update_prop_visuals(0.0)
 	_update_health_ui()
 	_update_hud_visibility()
+
+
+## Called before adding to tree (e.g. P-key mid-air spawn) so the plane launches already flying.
+func start_airborne() -> void:
+	_start_airborne = true
 
 
 func _build_world_health_bar() -> void:
@@ -530,10 +543,15 @@ func _check_gun_hit() -> void:
 	var target: Object = hit.collider
 	if target == null:
 		return
-	# Forward damage to another aircraft or to a ship that implements take_damage().
+	# Forward damage to another aircraft, Karen, or a ship that implements take_damage().
 	if target.has_method("take_damage"):
 		target.take_damage(gun_damage, pilot_id)
 		_flash_hitmarker()
+	elif target.has_meta("karen"):
+		var karen_node: Object = target.get_meta("karen")
+		if karen_node != null and karen_node.has_method("take_damage"):
+			karen_node.take_damage(gun_damage, pilot_id)
+			_flash_hitmarker()
 	elif target.has_meta("ship"):
 		var ship_node: Object = target.get_meta("ship")
 		if ship_node != null and ship_node.has_method("take_damage"):

@@ -80,7 +80,9 @@ var _target_fov := 80.0
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
+@onready var hotdog_gun: Node3D = $CameraPivot/HotdogGun
 @onready var hud: CanvasLayer = $HUD
+@onready var crosshair: Label = $HUD/Crosshair
 @onready var prompt: Label = $HUD/Prompt
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -113,6 +115,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_update_presence()
+	hotdog_gun.visible = visible and _driving == null and _piloting_aircraft == null and _ladder_ship == null
 	if is_multiplayer_authority():
 		camera.fov = lerpf(camera.fov, _target_fov, 1.0 - exp(-12.0 * delta))
 		var eye := _stand_eye - (_stand_height - crouch_height) if _crouching else _stand_eye
@@ -141,10 +144,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * sensitivity)
 		camera_pivot.rotate_x(-event.relative.y * sensitivity)
 		camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P:
+		if _driving == null and _ladder_ship == null:
+			var main_node := get_tree().current_scene
+			if main_node != null and main_node.has_method("request_spawn_plane"):
+				var spawn_pos := global_position + Vector3.UP * 14.0
+				main_node.request_spawn_plane.rpc_id(1, multiplayer.get_unique_id(), spawn_pos, rotation.y)
+				get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif event.button_index == MOUSE_BUTTON_LEFT and _driving == null and _ladder_ship == null:
+			if hotdog_gun.try_fire(camera, self, multiplayer.get_unique_id()):
+				_flash_crosshair_hit()
+
+
+func _flash_crosshair_hit() -> void:
+	crosshair.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2, 1.0))
+	var tw := crosshair.create_tween()
+	tw.tween_interval(0.1)
+	tw.tween_callback(func(): crosshair.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0)))
 
 
 func _physics_process(delta: float) -> void:

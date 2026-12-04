@@ -1,6 +1,8 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://scripts/hotdog_gun.gd" id="2_hotdog_script"]
+[ext_resource type="PackedScene" uid="uid://b1b1ve1ijya2u" path="res://assets/models/hotdog_gun/hotdog_gun.glb" id="3_hotdog_model"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
 radius = 0.22
@@ -54,6 +56,20 @@ near = 0.05
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.03, -0.22)
 mesh = SubResource("BoxMesh_visor")
 surface_material_override/0 = SubResource("StandardMaterial3D_visor")
+
+[node name="HotdogGun" type="Node3D" parent="CameraPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, -0.26, -0.52)
+script = ExtResource("2_hotdog_script")
+
+[node name="ModelPivot" type="Node3D" parent="CameraPivot/HotdogGun"]
+
+[node name="Model" parent="CameraPivot/HotdogGun/ModelPivot" instance=ExtResource("3_hotdog_model")]
+transform = Transform3D(0, 0, -0.32, 0, 0.32, 0, 0.32, 0, 0, 0, 0, 0)
+
+[node name="ShotPlayer" type="AudioStreamPlayer3D" parent="CameraPivot/HotdogGun"]
+volume_db = 2.0
+unit_size = 18.0
+max_distance = 120.0
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="."]
 replication_config = SubResource("SceneReplicationConfig_1")
