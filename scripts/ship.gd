@@ -40,20 +40,10 @@ const TURRET_SPECS := [
 @export var max_reverse_speed := 6.0
 @export var acceleration := 2.5  ## m/s² while the throttle is held
 @export var coast_deceleration := 1.0  ## m/s² when the throttle is released
-@export_group("Turning")
-## Turning works like a real ship: A/D swings the rudder (it takes time to go
-## over), the ship turns on a circle whose size doesn't depend on speed, so it
-## barely turns when slow, and the swing builds up and dies away gradually.
+@export var max_turn_rate := 6.0  ## degrees per second at full turning speed
+@export var full_turn_speed := 8.0  ## m/s; turning is weaker below this speed
+## Rudder angle shown on the HUD at full steer (the rudder snaps over instantly).
 @export var max_rudder_deg := 35.0
-@export var rudder_rate_deg := 4.0  ## Degrees per second the rudder moves.
-## Radius of the turning circle at full rudder (an Iowa's tactical diameter is
-## roughly 1.4 km).
-@export var turning_radius := 700.0
-## Seconds for the rate of turn to catch up with the rudder (the ship's inertia).
-@export var turn_response := 7.0
-## Fraction of speed lost while turning at full rudder.
-@export var turn_speed_loss := 0.25
-@export_group("")
 ## The ship can't go farther than this from where it started (keeps it in the water).
 @export var max_distance := 800.0
 
@@ -83,7 +73,6 @@ var driver_id := 0
 var speed := 0.0
 ## Rudder angle in degrees, positive to port (turning left). Set by the host, synced.
 var rudder_deg := 0.0
-var _yaw_rate := 0.0  # rad/s
 ## Per ladder index: its ladder_info, worked out the first time it's needed.
 var _ladder_infos: Dictionary = {}
 ## World point the guns aim at while someone drives. Set by the host, synced.
@@ -171,21 +160,15 @@ func _physics_process(delta: float) -> void:
 		_throttle = 0.0
 		_steer = 0.0
 
-	# The rudder swings toward where the helm holds it, at a fixed rate.
-	rudder_deg = move_toward(rudder_deg, _steer * max_rudder_deg, rudder_rate_deg * delta)
-	var rudder := rudder_deg / max_rudder_deg  # -1..1
+	rudder_deg = _steer * max_rudder_deg  # Only for the HUD.
 
 	var target := _throttle * (max_forward_speed if _throttle > 0.0 else max_reverse_speed)
-	target *= 1.0 - turn_speed_loss * absf(rudder)  # Turning bleeds off speed.
 	var rate := acceleration if not is_zero_approx(_throttle) else coast_deceleration
 	speed = move_toward(speed, target, rate * delta)
 
-	# Rate of turn = speed / turning radius, so a slow ship hardly turns and a
-	# stopped one not at all. Going astern the rudder works backwards and weaker.
-	var effectiveness := 1.0 if speed >= 0.0 else 0.5
-	var wanted_yaw_rate := speed / turning_radius * rudder * effectiveness
-	_yaw_rate = lerpf(_yaw_rate, wanted_yaw_rate, 1.0 - exp(-delta / turn_response))
-	rotate_y(_yaw_rate * delta)
+	# Like a car: steering does more the faster you go, and flips in reverse.
+	var turn_factor := clampf(absf(speed) / full_turn_speed, 0.0, 1.0) * signf(speed)
+	rotate_y(deg_to_rad(_steer * max_turn_rate * turn_factor) * delta)
 
 	var next := global_position + global_basis.z * speed * delta
 	var offset := Vector2(next.x - _start_position.x, next.z - _start_position.z)
