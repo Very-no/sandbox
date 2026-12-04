@@ -1,0 +1,47 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/enemy_plane.tscn" id="1_enemy"]
+
+[node name="EnemySquadron" type="Node3D"]
+
+[node name="Enemy1" parent="." instance=ExtResource("1_enemy")]
+slot_index = 0
+cruise_speed = 44.0
+attack_speed = 56.0
+orbit_radius = 185.0
+preferred_altitude = 52.0
+
+[node name="Enemy2" parent="." instance=ExtResource("1_enemy")]
+slot_index = 1
+cruise_speed = 47.0
+attack_speed = 60.0
+orbit_radius = 220.0
+preferred_altitude = 68.0
+
+[node name="Enemy3" parent="." instance=ExtResource("1_enemy")]
+slot_index = 2
+cruise_speed = 45.0
+attack_speed = 58.0
+orbit_radius = 250.0
+preferred_altitude = 84.0
+
+[node name="Enemy4" parent="." instance=ExtResource("1_enemy")]
+slot_index = 3
+cruise_speed = 49.0
+attack_speed = 62.0
+orbit_radius = 195.0
+preferred_altitude = 60.0
+
+[node name="Enemy5" parent="." instance=ExtResource("1_enemy")]
+slot_index = 4
+cruise_speed = 46.0
+attack_speed = 57.0
+orbit_radius = 235.0
+preferred_altitude = 76.0
+
+[node name="Enemy6" parent="." instance=ExtResource("1_enemy")]
+slot_index = 5
+cruise_speed = 48.0
+attack_speed = 61.0
+orbit_radius = 270.0
+preferred_altitude = 94.0

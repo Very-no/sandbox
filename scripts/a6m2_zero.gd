@@ -533,10 +533,21 @@ func _check_gun_hit() -> void:
 	# Forward damage to another aircraft or to a ship that implements take_damage().
 	if target.has_method("take_damage"):
 		target.take_damage(gun_damage, pilot_id)
+		_flash_hitmarker()
 	elif target.has_meta("ship"):
 		var ship_node: Object = target.get_meta("ship")
 		if ship_node != null and ship_node.has_method("take_damage"):
 			ship_node.take_damage(gun_damage, pilot_id)
+			_flash_hitmarker()
+
+
+func _flash_hitmarker() -> void:
+	if aim_reticle is Label:
+		var lbl := aim_reticle as Label
+		lbl.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2, 1.0))
+		var tw := lbl.create_tween()
+		tw.tween_interval(0.1)
+		tw.tween_callback(func(): lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.65, 0.85)))
 
 
 func _update_camera(delta: float) -> void:
