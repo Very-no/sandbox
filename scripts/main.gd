@@ -13,6 +13,8 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 
 @onready var players: Node3D = $Players
 @onready var spawner: MultiplayerSpawner = $PlayerSpawner
+@onready var battleship: Node3D = $Battleship
+@onready var spawn_point: Marker3D = $Battleship/SpawnPoint
 @onready var menu: Control = $UI/Menu
 @onready var ip_edit: LineEdit = %IpEdit
 @onready var port_edit: LineEdit = %PortEdit
@@ -22,6 +24,7 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 
 
 func _ready() -> void:
+	_add_battleship_collision()
 	spawner.spawn_function = _spawn_player
 	host_button.pressed.connect(host)
 	join_button.pressed.connect(join)
@@ -98,7 +101,9 @@ func _on_server_disconnected() -> void:
 ## Host only. The spawner runs _spawn_player with the same data on every peer.
 func _add_player(id: int) -> void:
 	var i := players.get_child_count()
-	var spawn_position := Vector3((i % 4) * 2.0 - 3.0, 0.0, 2.0 + floori(i / 4.0) * 2.0)
+	# Up to 4 per row, 2 m apart, on the flat deck around the spawn point.
+	var offset := Vector3((i % 4) * 2.0 - 3.0, 0.0, 2.0 + floori(i / 4.0) * 2.0)
+	var spawn_position := spawn_point.global_transform * offset
 	spawner.spawn({"id": id, "position": spawn_position})
 
 
@@ -107,6 +112,13 @@ func _spawn_player(data: Dictionary) -> Node:
 	player.name = str(data.id)  # The player script takes its authority from this name.
 	player.position = data.position
 	return player
+
+
+## The imported model has no collision. Build triangle-mesh collision for every
+## mesh so players can stand on the deck (about 1 s for the 275 meshes).
+func _add_battleship_collision() -> void:
+	for mesh_instance: MeshInstance3D in battleship.find_children("*", "MeshInstance3D", true, false):
+		mesh_instance.create_trimesh_collision()
 
 
 func _leave_game(message: String) -> void:

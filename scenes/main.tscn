@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="MeshLibrary" path="res://resources/poolrooms_meshlib.tres" id="2_meshlib"]
 [ext_resource type="Material" path="res://resources/poolrooms_water.tres" id="3_water_mat"]
+[ext_resource type="PackedScene" uid="uid://b412svxq8n4xa" path="res://assets/models/battleship/battleship.glb" id="4_battleship"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_poolrooms"]
 sky_top_color = Color(0.76, 0.88, 0.92, 1)
@@ -276,6 +277,13 @@ shape = SubResource("BoxShape3D_step")
 [node name="MeshInstance3D" type="MeshInstance3D" parent="StarterBasin/Step3"]
 mesh = SubResource("BoxMesh_step")
 surface_material_override/0 = SubResource("StandardMaterial3D_placeholder_tile")
+
+[node name="Battleship" parent="." instance=ExtResource("4_battleship")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 0, -6)
+
+[node name="SpawnPoint" type="Marker3D" parent="Battleship"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.8, -106)
+gizmo_extents = 2.0
 
 [node name="MenuCamera" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.906308, -0.422618, 0, 0.422618, 0.906308, 0, 4.5, 6.5)
