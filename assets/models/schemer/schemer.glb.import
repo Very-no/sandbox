@@ -4,11 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://thlsoobyqjtv"
-valid=false
+path="res://.godot/imported/schemer.glb-340c696b4625ae2666c04e0f96ee30bc.scn"
 
 [deps]
 
 source_file="res://assets/models/schemer/schemer.glb"
+dest_files=["res://.godot/imported/schemer.glb-340c696b4625ae2666c04e0f96ee30bc.scn"]
 
 [params]
 
