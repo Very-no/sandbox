@@ -1,0 +1,58 @@
+[gd_resource type="ShaderMaterial" load_steps=6 format=3]
+
+[ext_resource type="Shader" path="res://shaders/poolrooms_water.gdshader" id="1_water_shader"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_a"]
+noise_type = 3
+seed = 17
+frequency = 0.032
+fractal_octaves = 4
+fractal_lacunarity = 2.1
+fractal_gain = 0.48
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_a"]
+width = 256
+height = 256
+seamless = true
+as_normal_map = true
+bump_strength = 4.5
+noise = SubResource("FastNoiseLite_a")
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_b"]
+noise_type = 3
+seed = 73
+frequency = 0.048
+fractal_octaves = 3
+fractal_lacunarity = 2.2
+fractal_gain = 0.45
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_b"]
+width = 256
+height = 256
+seamless = true
+as_normal_map = true
+bump_strength = 3.5
+noise = SubResource("FastNoiseLite_b")
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_water_shader")
+shader_parameter/shallow_color = Color(0.32, 0.84, 0.88, 1)
+shader_parameter/deep_color = Color(0.05, 0.42, 0.56, 1)
+shader_parameter/fresnel_color = Color(0.82, 0.96, 0.98, 1)
+shader_parameter/caustic_color = Color(0.75, 0.97, 1, 1)
+shader_parameter/beers_law = 1.15
+shader_parameter/depth_offset = 0.0
+shader_parameter/metallic = 0.0
+shader_parameter/roughness = 0.04
+shader_parameter/fresnel_power = 4.2
+shader_parameter/wave_scale = 0.18
+shader_parameter/wave_speed = 0.035
+shader_parameter/normal_strength = 0.45
+shader_parameter/refraction_strength = 0.022
+shader_parameter/caustic_scale = 0.85
+shader_parameter/caustic_intensity = 0.35
+shader_parameter/edge_foam_distance = 0.07
+shader_parameter/edge_foam_intensity = 0.25
+shader_parameter/normal_map_a = SubResource("NoiseTexture2D_a")
+shader_parameter/normal_map_b = SubResource("NoiseTexture2D_b")
