@@ -35,6 +35,7 @@ func _ready() -> void:
 
 	port_edit.text = str(DEFAULT_PORT)
 	status_label.text = "Your LAN IP: %s" % ", ".join(_local_ipv4_addresses())
+	_add_version_label()
 
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--host":
@@ -146,3 +147,26 @@ func _local_ipv4_addresses() -> PackedStringArray:
 		if address.count(".") == 3 and not address.begins_with("127.") and not address.begins_with("169.254."):
 			result.append(address)
 	return result
+
+
+## Game version at the top of the screen, always visible. The number is
+## application/config/version in project.godot; the git pre-commit hook in
+## .githooks bumps it on every commit.
+func _add_version_label() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "VersionLayer"
+	layer.layer = 100
+	add_child(layer)
+	var label := Label.new()
+	label.name = "VersionLabel"
+	label.text = "v%s" % ProjectSettings.get_setting("application/config/version", "0.0.0")
+	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	label.position.y = 6
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	label.add_theme_constant_override("outline_size", 5)
+	layer.add_child(label)

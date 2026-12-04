@@ -3,14 +3,18 @@
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
+radius = 0.22
+height = 1.75
 
 [sub_resource type="CapsuleMesh" id="CapsuleMesh_1"]
+radius = 0.22
+height = 1.75
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_1"]
 albedo_color = Color(0.25, 0.55, 0.9, 1)
 
 [sub_resource type="BoxMesh" id="BoxMesh_visor"]
-size = Vector3(0.5, 0.15, 0.1)
+size = Vector3(0.3, 0.1, 0.08)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_visor"]
 albedo_color = Color(0.1, 0.1, 0.12, 1)
@@ -30,11 +34,11 @@ properties/2/replication_mode = 1
 script = ExtResource("1_player")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
 shape = SubResource("CapsuleShape3D_1")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
 mesh = SubResource("CapsuleMesh_1")
 surface_material_override/0 = SubResource("StandardMaterial3D_1")
 cast_shadow = 3
@@ -47,7 +51,7 @@ fov = 80.0
 near = 0.05
 
 [node name="Visor" type="MeshInstance3D" parent="CameraPivot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, -0.45)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.03, -0.22)
 mesh = SubResource("BoxMesh_visor")
 surface_material_override/0 = SubResource("StandardMaterial3D_visor")
 

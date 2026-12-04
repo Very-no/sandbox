@@ -37,6 +37,7 @@ func _draw() -> void:
 	_draw_reticle(font)
 	_draw_impact_markers(font)
 	_draw_panel(font)
+	_draw_helm(font)
 
 
 func _draw_reticle(font: Font) -> void:
@@ -109,6 +110,28 @@ func _draw_panel(font: Font) -> void:
 		var line := "%d   %-9s  %4.0f°  +%4.1f°" % [i + 1, status, rad_to_deg(turret.ship_bearing()), rad_to_deg(turret.elevation)]
 		_text(font, Vector2(origin.x + 16, y), line, 13, _status_color(turret), false)
 		y += 20.0
+
+
+## Bottom-left: speed, rudder and heading, so the driver can see the slow swing.
+func _draw_helm(font: Font) -> void:
+	var knots := ship.speed * 1.94384
+	var rudder := ship.rudder_deg
+	var side := "MIDSHIPS" if absf(rudder) < 0.5 else ("%.0f° PORT" % rudder if rudder > 0.0 else "%.0f° STBD" % -rudder)
+	# Bow is +Z; heading measured clockwise from world -Z (north).
+	var bow := ship.global_basis.z
+	var heading := fposmod(rad_to_deg(atan2(bow.x, -bow.z)), 360.0)
+	var origin := Vector2(24, size.y - 96)
+	draw_rect(Rect2(origin - Vector2(0, 26), Vector2(300, 80)), PANEL_BG)
+	_text(font, origin, "SPEED    %4.1f kn" % knots, 16, TEXT, false)
+	_text(font, origin + Vector2(0, 22), "RUDDER   %s" % side, 16, TURNING if absf(rudder) >= 0.5 else TEXT, false)
+	_text(font, origin + Vector2(0, 44), "HEADING  %03.0f°" % heading, 16, TEXT, false)
+	# Rudder bar: centre mark, fill toward the side it's put over.
+	var bar := Rect2(origin + Vector2(170, 12), Vector2(110, 8))
+	draw_rect(bar, Color(1, 1, 1, 0.12))
+	var mid := bar.position.x + bar.size.x * 0.5
+	var fill := -rudder / ship.max_rudder_deg * bar.size.x * 0.5  # Port drawn left.
+	draw_rect(Rect2(Vector2(minf(mid, mid + fill), bar.position.y), Vector2(absf(fill), bar.size.y)), TURNING)
+	draw_line(Vector2(mid, bar.position.y - 3), Vector2(mid, bar.end.y + 3), TEXT, 1.0)
 
 
 ## Ship-local position to panel pixels (bow up, the ship's +X side on the left).

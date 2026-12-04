@@ -1,0 +1,17 @@
+#!/bin/sh
+# Bumps the game version (application/config/version in project.godot) on
+# every commit: 0.1.7 -> 0.1.8. The number is shown at the top of the screen.
+# Enable once per clone with:  git config core.hooksPath .githooks
+#
+# Only the version line is changed, in both the staged copy and the working
+# copy, so other unstaged edits to project.godot are never swept into the commit.
+file="project.godot"
+staged=$(git show ":$file" 2>/dev/null) || exit 0
+current=$(printf '%s\n' "$staged" | sed -n 's/^config\/version="\([0-9.]*\)"$/\1/p')
+[ -z "$current" ] && exit 0
+next=$(echo "$current" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
+mode=$(git ls-files -s "$file" | cut -d' ' -f1)
+blob=$(printf '%s\n' "$staged" | sed "s/^config\/version=\"$current\"$/config\/version=\"$next\"/" | git hash-object -w --stdin)
+git update-index --cacheinfo "$mode,$blob,$file"
+sed -i "s/^config\/version=\"[0-9.]*\"$/config\/version=\"$next\"/" "$file"
+echo "Version $current -> $next"
