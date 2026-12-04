@@ -1,6 +1,9 @@
 extends CharacterBody3D
-## Simple third-person controller: WASD to move, Shift to sprint, Space to jump,
+## Simple first-person controller: WASD to move, Shift to sprint, Space to jump,
 ## mouse to look. Esc frees the mouse; click to capture it again.
+##
+## Multiplayer: the node is named after the owning peer id. Only the owner reads
+## input and moves it; the MultiplayerSynchronizer sends its transform to others.
 
 @export var walk_speed := 5.0
 @export var sprint_speed := 8.0
@@ -13,16 +16,28 @@ extends CharacterBody3D
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
+func _enter_tree() -> void:
+	set_multiplayer_authority(name.to_int())
+
+
 func _ready() -> void:
 	add_to_group("player")
+	if not is_multiplayer_authority():
+		# Other players: show their body, don't touch our camera or mouse.
+		$MeshInstance3D.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		return
+	$CameraPivot/Visor.hide()  # Only other players need to see which way we face.
+	$CameraPivot/Camera3D.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not is_multiplayer_authority():
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * mouse_sensitivity)
 		camera_pivot.rotate_x(-event.relative.y * mouse_sensitivity)
-		camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, deg_to_rad(-70.0), deg_to_rad(40.0))
+		camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
@@ -30,6 +45,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	elif Input.is_action_just_pressed("jump"):
