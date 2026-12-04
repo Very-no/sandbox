@@ -1,0 +1,128 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/a6m2_zero.gd" id="1_script"]
+[ext_resource type="PackedScene" uid="uid://i81jlp3ryaw4" path="res://assets/models/a6m2_zero/a6m2_zero.glb" id="2_model"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_fuselage"]
+size = Vector3(1.5, 1.8, 8.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wings"]
+size = Vector3(11.4, 0.5, 2.2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gear"]
+size = Vector3(3.6, 1.3, 1.0)
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_zero"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:rotation")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:pilot_id")
+properties/2/spawn = true
+properties/2/replication_mode = 2
+properties/3/path = NodePath(".:throttle")
+properties/3/spawn = true
+properties/3/replication_mode = 1
+properties/4/path = NodePath(".:gear_deployed")
+properties/4/spawn = true
+properties/4/replication_mode = 1
+properties/5/path = NodePath(".:air_speed")
+properties/5/spawn = true
+properties/5/replication_mode = 1
+
+[node name="A6M2Zero" type="CharacterBody3D"]
+floor_max_angle = 0.523599
+script = ExtResource("1_script")
+
+[node name="Model" parent="." instance=ExtResource("2_model")]
+
+[node name="FuselageCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 1.6)
+shape = SubResource("BoxShape3D_fuselage")
+
+[node name="WingsCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0.3)
+shape = SubResource("BoxShape3D_wings")
+
+[node name="GearCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.15, -0.6)
+shape = SubResource("BoxShape3D_gear")
+
+[node name="ChaseCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.965926, 0.258819, 0, -0.258819, 0.965926, 0, 3.1, 11.2)
+fov = 76.0
+near = 0.1
+far = 2500.0
+
+[node name="CockpitCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0.35)
+fov = 78.0
+near = 0.05
+far = 2500.0
+
+[node name="MuzzleLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, -1.5)
+visible = false
+light_color = Color(1, 0.78, 0.35, 1)
+light_energy = 4.5
+omni_range = 14.0
+
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="."]
+replication_config = SubResource("SceneReplicationConfig_zero")
+
+[node name="FlightHUD" type="CanvasLayer" parent="."]
+
+[node name="PromptLabel" type="Label" parent="FlightHUD"]
+visible = false
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -220.0
+offset_top = -110.0
+offset_right = 220.0
+offset_bottom = -70.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_font_sizes/font_size = 24
+text = "Press F to fly A6M2 Zero"
+horizontal_alignment = 1
+
+[node name="TelemetryPanel" type="PanelContainer" parent="FlightHUD"]
+visible = false
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 460.0
+offset_bottom = 86.0
+
+[node name="Margin" type="MarginContainer" parent="FlightHUD/TelemetryPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 10
+
+[node name="TelemetryLabel" type="Label" parent="FlightHUD/TelemetryPanel/Margin"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "A6M2 ZERO"
+
+[node name="ControlsLabel" type="Label" parent="FlightHUD"]
+visible = false
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -460.0
+offset_top = -48.0
+offset_right = 460.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_font_sizes/font_size = 15
+text = "W/S Throttle  •  Shift Boost  •  Mouse / A D Roll & Pitch  •  Q/E Yaw  •  LMB/Space Guns  •  C Cam  •  G Gear  •  R Reset  •  F Exit"
+horizontal_alignment = 1

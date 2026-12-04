@@ -5,6 +5,7 @@
 [ext_resource type="Material" path="res://resources/poolrooms_water.tres" id="3_water_mat"]
 [ext_resource type="PackedScene" uid="uid://b412svxq8n4xa" path="res://assets/models/battleship/battleship.glb" id="4_battleship"]
 [ext_resource type="Script" path="res://scripts/water_volume.gd" id="5_water_volume"]
+[ext_resource type="PackedScene" path="res://scenes/a6m2_zero.tscn" id="6_a6m2_zero"]
 [ext_resource type="Script" path="res://scripts/ship.gd" id="6_ship"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_poolrooms"]
@@ -45,15 +46,15 @@ fog_enabled = true
 fog_mode = 1
 fog_light_color = Color(0.81, 0.92, 0.94, 1)
 fog_light_energy = 0.9
-fog_density = 0.016
-fog_depth_begin = 8.0
-fog_depth_end = 64.0
+fog_density = 0.012
+fog_depth_begin = 60.0
+fog_depth_end = 420.0
 volumetric_fog_enabled = true
-volumetric_fog_density = 0.01
+volumetric_fog_density = 0.003
 volumetric_fog_albedo = Color(0.84, 0.95, 0.97, 1)
 volumetric_fog_emission = Color(0.12, 0.26, 0.3, 1)
-volumetric_fog_emission_energy = 0.14
-volumetric_fog_length = 48.0
+volumetric_fog_emission_energy = 0.1
+volumetric_fog_length = 160.0
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_water"]
 size = Vector2(2000, 2000)
@@ -312,6 +313,9 @@ script = ExtResource("6_ship")
 [node name="SpawnPoint" type="Marker3D" parent="Battleship"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.8, -106)
 gizmo_extents = 2.0
+
+[node name="A6M2Zero" parent="." instance=ExtResource("6_a6m2_zero")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 7.8, -117)
 
 [node name="ShipSynchronizer" type="MultiplayerSynchronizer" parent="Battleship"]
 replication_config = SubResource("SceneReplicationConfig_ship")

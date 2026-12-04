@@ -45,6 +45,7 @@ const CHEST_HEIGHT := 1.1
 const INTERACT_RANGE := 60.0
 
 var _water_exit_timer := 0.0
+var _piloting_aircraft: Node3D = null
 var _driving: Ship = null
 var _target_fov := 80.0
 
@@ -81,7 +82,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or _piloting_aircraft != null:
 		return
 	if event is InputEventMouseButton and event.pressed \
 			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -108,7 +109,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or _piloting_aircraft != null:
 		return
 	_update_ship_controls()
 	if _driving:
@@ -247,6 +248,16 @@ func _update_ship_controls() -> void:
 			_driving.request_leave.rpc_id(1)
 		return
 
+	var aircraft := _aircraft_in_view()
+	if aircraft != null:
+		if aircraft.pilot_id != 0:
+			prompt.text = "Someone else is flying"
+		else:
+			prompt.text = "Press F to fly A6M2 Zero"
+			if Input.is_action_just_pressed("interact"):
+				aircraft.request_enter.rpc_id(1, my_id)
+		return
+
 	var target := _ship_in_view()
 	if target == null:
 		prompt.text = ""
@@ -256,6 +267,17 @@ func _update_ship_controls() -> void:
 		prompt.text = "Press F to drive"
 		if Input.is_action_just_pressed("interact"):
 			target.request_drive.rpc_id(1)
+
+
+## The aircraft under the crosshair within INTERACT_RANGE, or null.
+func _aircraft_in_view() -> Node:
+	var from := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * maxf(INTERACT_RANGE, 10.0))
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit and hit.collider.is_in_group("aircraft"):
+		return hit.collider
+	return null
 
 
 ## The ship under the crosshair within INTERACT_RANGE, or null.
@@ -278,3 +300,16 @@ func _water_surface_at(point: Vector3) -> float:
 		if water.contains_point(Vector3(point.x, minf(point.y, surface - 0.01), point.z)):
 			return surface
 	return NAN
+
+
+## Called by an aircraft when this player enters or exits the cockpit.
+func set_piloting_aircraft(aircraft: Node3D, piloting: bool) -> void:
+	_piloting_aircraft = aircraft if piloting else null
+	visible = not piloting
+	$CollisionShape3D.disabled = piloting
+	velocity = Vector3.ZERO
+	if is_multiplayer_authority():
+		hud.visible = not piloting
+		if not piloting:
+			$CameraPivot/Camera3D.make_current()
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

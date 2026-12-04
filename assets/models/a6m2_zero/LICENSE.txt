@@ -1,0 +1,8 @@
+Mitsubishi A6M2 "Zero" 3D Model
+Source: FlightGear Aircraft Hangar (FGMEMBERS/A6M2)
+Original Authors: Syd Adams and Tatsuhiro Nishioka
+License: GNU General Public License v2.0 or later (GPL-2.0-or-later)
+https://github.com/FGMEMBERS/A6M2
+
+Converted from AC3D (.ac) + SGI RGB (.rgb) textures to glTF/GLB via Blender
+for use in Godot Engine.
