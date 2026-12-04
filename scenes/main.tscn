@@ -4,6 +4,7 @@
 [ext_resource type="MeshLibrary" path="res://resources/poolrooms_meshlib.tres" id="2_meshlib"]
 [ext_resource type="Material" path="res://resources/poolrooms_water.tres" id="3_water_mat"]
 [ext_resource type="PackedScene" uid="uid://b412svxq8n4xa" path="res://assets/models/battleship/battleship.glb" id="4_battleship"]
+[ext_resource type="Script" path="res://scripts/water_volume.gd" id="5_water_volume"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_poolrooms"]
 sky_top_color = Color(0.76, 0.88, 0.92, 1)
@@ -54,9 +55,12 @@ volumetric_fog_emission_energy = 0.14
 volumetric_fog_length = 48.0
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_water"]
-size = Vector2(64, 64)
-subdivide_width = 64
-subdivide_depth = 64
+size = Vector2(400, 400)
+subdivide_width = 128
+subdivide_depth = 128
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_water"]
+size = Vector3(400, 200, 400)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_placeholder_tile"]
 albedo_color = Color(0.91, 0.94, 0.95, 1)
@@ -151,10 +155,21 @@ collision_layer = 1
 collision_mask = 1
 
 [node name="WaterPlane" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.35, -6)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, -0.35, -6)
 cast_shadow = 0
 mesh = SubResource("PlaneMesh_water")
 surface_material_override/0 = ExtResource("3_water_mat")
+
+[node name="WaterVolume" type="Area3D" parent="WaterPlane"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -100, 0)
+collision_layer = 0
+collision_mask = 0
+monitoring = false
+monitorable = false
+script = ExtResource("5_water_volume")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="WaterPlane/WaterVolume"]
+shape = SubResource("BoxShape3D_water")
 
 [node name="StarterBasin" type="Node3D" parent="."]
 
