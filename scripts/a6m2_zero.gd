@@ -41,6 +41,10 @@ var _prop_angle := 0.0
 var _chase_pos := Vector3.ZERO
 var _muzzle_timer := 0.0
 var _local_nearby := false
+## Ship the parked plane is resting on (nobody flying it), and where on its deck.
+## The host keeps the plane there so it travels with the ship.
+var _carrier: Node3D = null
+var _deck_offset := Transform3D.IDENTITY
 
 @onready var model_root: Node3D = $Model
 @onready var chase_camera: Camera3D = $ChaseCamera
@@ -150,13 +154,32 @@ func _physics_process(delta: float) -> void:
 			throttle = move_toward(throttle, 0.0, delta * 0.6)
 			air_speed = move_toward(air_speed, 0.0, delta * 15.0)
 			gear_deployed = move_toward(gear_deployed, 1.0, delta * 0.8)
-			if not is_on_floor():
-				velocity.y -= 9.8 * delta
-				velocity.x = move_toward(velocity.x, 0.0, delta * 5.0)
-				velocity.z = move_toward(velocity.z, 0.0, delta * 5.0)
-				move_and_slide()
-			else:
+			if _carrier != null and is_instance_valid(_carrier):
+				# Parked on a ship: ride along with it.
+				global_transform = _carrier.global_transform * _deck_offset
 				velocity = Vector3.ZERO
+			else:
+				_carrier = null
+				if not is_on_floor():
+					velocity.y -= 9.8 * delta
+					velocity.x = move_toward(velocity.x, 0.0, delta * 5.0)
+					velocity.z = move_toward(velocity.z, 0.0, delta * 5.0)
+				else:
+					velocity = Vector3(0.0, -0.1, 0.0)  # Keep touching the floor so it's detected.
+				move_and_slide()
+				_park_if_on_ship()
+
+
+## Host, nobody flying: if the plane is resting on a ship's deck, attach it there.
+func _park_if_on_ship() -> void:
+	if not is_on_floor():
+		return
+	for i in get_slide_collision_count():
+		var collider := get_slide_collision(i).get_collider()
+		if collider != null and collider.has_meta("ship"):
+			_carrier = collider.get_meta("ship") as Node3D
+			_deck_offset = _carrier.global_transform.affine_inverse() * global_transform
+			return
 
 
 func _fly_step(delta: float) -> void:
@@ -396,6 +419,7 @@ func _assign_pilot(peer_id: int) -> void:
 	if sender != 0 and sender != 1:
 		return
 	pilot_id = peer_id
+	_carrier = null  # The pilot flies it now; it re-parks if left on a deck.
 	set_multiplayer_authority(peer_id)
 	var p := _get_player_node(peer_id)
 	if p and p.has_method("set_piloting_aircraft"):
