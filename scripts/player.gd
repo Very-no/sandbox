@@ -240,10 +240,10 @@ func _update_ship_controls() -> void:
 		$HUD/Crosshair.visible = _driving == null
 
 	if _driving:
-		prompt.text = "W/S  throttle    A/D  steer    Mouse  look around    F  leave the helm"
+		prompt.text = "W/S  throttle    A/D  steer    Mouse  aim guns    Wheel  zoom    F  leave the helm"
 		var throttle := Input.get_axis("move_backward", "move_forward")
 		var steer := Input.get_axis("move_right", "move_left")
-		_driving.set_drive_input.rpc_id(1, throttle, steer)
+		_driving.set_drive_input.rpc_id(1, throttle, steer, _driving.local_aim_point())
 		if Input.is_action_just_pressed("interact"):
 			_driving.request_leave.rpc_id(1)
 		return
