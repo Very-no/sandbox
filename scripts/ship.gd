@@ -22,6 +22,9 @@ extends Node3D
 @export var camera_height := 70.0
 @export var camera_look_height := 15.0
 @export var mouse_sensitivity := 0.003
+## Mouse-wheel zoom range, as a multiple of the camera distance and height.
+@export var min_camera_zoom := 0.25
+@export var max_camera_zoom := 2.5
 
 ## Peer id of the player at the helm, 0 if nobody. Set by the host, synced.
 var driver_id := 0
@@ -33,6 +36,8 @@ var _start_position: Vector3
 var _camera: Camera3D
 var _camera_yaw := 0.0
 var _camera_pitch := 0.0
+var _camera_zoom := 1.0
+var _camera_zoom_target := 1.0
 
 
 func _ready() -> void:
@@ -89,10 +94,12 @@ func _physics_process(delta: float) -> void:
 	global_position = next
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _camera.current:
+		_camera_zoom = lerpf(_camera_zoom, _camera_zoom_target, 1.0 - exp(-10.0 * delta))
 		var orbit := Basis(Vector3.UP, _camera_yaw) * Basis(Vector3.RIGHT, _camera_pitch)
-		var behind := global_basis * (orbit * Vector3(0.0, camera_height, -camera_distance))
+		var offset := Vector3(0.0, camera_height, -camera_distance) * _camera_zoom
+		var behind := global_basis * (orbit * offset)
 		_camera.global_position = global_position + behind
 		_camera.look_at(global_position + Vector3.UP * camera_look_height)
 
@@ -108,6 +115,12 @@ func activate_camera() -> void:
 func orbit_camera(relative: Vector2) -> void:
 	_camera_yaw -= relative.x * mouse_sensitivity
 	_camera_pitch = clampf(_camera_pitch + relative.y * mouse_sensitivity, deg_to_rad(-20.0), deg_to_rad(35.0))
+
+
+## Local driver only: one mouse-wheel step of zoom (out = farther away).
+func zoom_camera(zoom_out: bool) -> void:
+	var factor := 1.15 if zoom_out else 1.0 / 1.15
+	_camera_zoom_target = clampf(_camera_zoom_target * factor, min_camera_zoom, max_camera_zoom)
 
 
 @rpc("any_peer", "call_local", "reliable")

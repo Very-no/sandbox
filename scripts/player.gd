@@ -20,6 +20,14 @@ extends CharacterBody3D
 @export var jump_velocity := 4.5
 @export var mouse_sensitivity := 0.003
 @export var acceleration := 12.0
+## Tallest ledge you walk straight up onto (stairs, deck lips, pool steps).
+@export var max_step_height := 0.6
+
+@export_group("Zoom")
+## Field of view with no zoom, and how far the mouse wheel can zoom in.
+@export var default_fov := 80.0
+@export var min_fov := 15.0
+@export var fov_per_wheel_step := 8.0
 
 @export_group("Swimming")
 @export var swim_speed := 3.5
@@ -38,6 +46,7 @@ const INTERACT_RANGE := 60.0
 
 var _water_exit_timer := 0.0
 var _driving: Ship = null
+var _target_fov := 80.0
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
@@ -58,19 +67,39 @@ func _ready() -> void:
 		$MeshInstance3D.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		return
 	$CameraPivot/Visor.hide()  # Only other players need to see which way we face.
+	camera.fov = default_fov
+	_target_fov = default_fov
 	camera.make_current()
 	hud.show()
+	floor_snap_length = max_step_height  # Stay on the ground walking down steps.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _process(delta: float) -> void:
+	if is_multiplayer_authority():
+		camera.fov = lerpf(camera.fov, _target_fov, 1.0 - exp(-12.0 * delta))
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_multiplayer_authority():
 		return
+	if event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		# Mouse wheel zooms: the chase camera while driving, the eye camera on foot.
+		var zoom_out: bool = event.button_index == MOUSE_BUTTON_WHEEL_DOWN
+		if _driving:
+			_driving.zoom_camera(zoom_out)
+		else:
+			var change := fov_per_wheel_step if zoom_out else -fov_per_wheel_step
+			_target_fov = clampf(_target_fov + change, min_fov, default_fov)
+		return
 	if _driving and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_driving.orbit_camera(event.relative)
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * mouse_sensitivity)
-		camera_pivot.rotate_x(-event.relative.y * mouse_sensitivity)
+		# Turn slower when zoomed in, so aiming stays precise.
+		var sensitivity := mouse_sensitivity * camera.fov / default_fov
+		rotate_y(-event.relative.x * sensitivity)
+		camera_pivot.rotate_x(-event.relative.y * sensitivity)
 		camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -112,7 +141,55 @@ func _walk(delta: float, use_input := true) -> void:
 	velocity.x = lerpf(velocity.x, target.x, weight)
 	velocity.z = lerpf(velocity.z, target.z, weight)
 
+	if use_input and is_on_floor() and _try_step_up(delta):
+		return
 	move_and_slide()
+
+
+## CharacterBody3D can't climb ledges on its own. If this frame's walk is
+## blocked, check for a ledge up to max_step_height: lift, move forward, drop
+## back down, and if that lands on walkable floor, put the player there.
+func _try_step_up(delta: float) -> bool:
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if horizontal.length() < 0.001:
+		return false
+	var start := global_transform
+	if not test_move(start, horizontal):
+		return false  # Not blocked: walk normally.
+
+	var collision := KinematicCollision3D.new()
+	var raised := start
+	var lift := Vector3.UP * max_step_height
+	raised.origin += collision.get_travel() if test_move(start, lift, collision) else lift
+
+	# Move at least a little forward so the feet end up over the step.
+	var forward := horizontal.normalized() * maxf(horizontal.length(), 0.1)
+	if test_move(raised, forward):
+		return false  # Still blocked up there: it's a wall, not a step.
+	var over := raised.translated(forward)
+	if not test_move(over, Vector3.DOWN * (max_step_height + 0.05), collision):
+		return false  # Nothing to stand on.
+	var landing := over.origin + collision.get_travel()
+	if landing.y - start.origin.y < 0.01:
+		return false
+
+	# The rounded capsule bottom first touches the step's front edge, so check
+	# the step's top surface itself, just ahead of the feet, for walkable floor.
+	var foot := over.origin + horizontal.normalized() * _capsule_radius()
+	var query := PhysicsRayQueryParameters3D.create(foot, foot + Vector3.DOWN * (max_step_height + 0.1))
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or hit.normal.angle_to(Vector3.UP) > floor_max_angle:
+		return false  # Too steep, or no top to stand on.
+	if hit.position.y - start.origin.y < 0.01 or hit.position.y - start.origin.y > max_step_height:
+		return false
+	global_position = landing
+	velocity.y = 0.0
+	return true
+
+
+func _capsule_radius() -> float:
+	return ($CollisionShape3D.shape as CapsuleShape3D).radius
 
 
 func _swim(delta: float, surface: float) -> void:
