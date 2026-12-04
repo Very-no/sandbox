@@ -7,3 +7,18 @@
 
 # GodotTogether local settings
 addons/GodotTogether/settings.json
+
+# Temporary and scratch files
+*.tmp
+*.TMP
+*.temp
+*.bak
+*.orig
+*.swp
+*~
+.claude_tmp_*
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
