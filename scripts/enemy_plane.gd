@@ -160,7 +160,7 @@ func _apply_damage_server(amount: float, attacker_peer_id: int) -> void:
 	_on_damaged_fx.rpc(health, max_health)
 	if health <= 0.0:
 		_destroy_server(attacker_peer_id)
-	elif randf() < 0.25:
+	elif randf() < 0.08:
 		_maybe_play_voiceline_server(false)
 
 
@@ -170,7 +170,8 @@ func _destroy_server(attacker_peer_id: int) -> void:
 	is_destroyed = true
 	_respawn_timer = respawn_delay
 	var boom_pos := global_position
-	_maybe_play_voiceline_server(true)
+	if randf() < 0.45:
+		_maybe_play_voiceline_server(true)
 	_on_destroyed_fx.rpc(boom_pos, attacker_peer_id)
 
 
@@ -268,7 +269,7 @@ func _ai_step(delta: float) -> void:
 		if _state_timer <= 0.0 and get_tree().get_nodes_in_group("player").size() > 0:
 			_ai_state = 1
 			_state_timer = randf_range(7.0, 12.0)
-			if randf() < 0.45:
+			if randf() < 0.12:
 				_maybe_play_voiceline_server(false)
 	elif _ai_state == 1:
 		if dist_to_target < 65.0 or _state_timer <= 0.0:
@@ -408,11 +409,12 @@ func _water_surface_y() -> float:
 	return NAN
 
 
-func _maybe_play_voiceline_server(force_death: bool) -> void:
+func _maybe_play_voiceline_server(is_death: bool) -> void:
 	if _voicelines.is_empty():
 		return
 	var now := Time.get_ticks_msec()
-	if not force_death and (now - _last_voiceline_msec) < 5500:
+	var cooldown_ms := 10000 if is_death else 24000
+	if (now - _last_voiceline_msec) < cooldown_ms:
 		return
 	_last_voiceline_msec = now
 	var idx := randi() % _voicelines.size()
