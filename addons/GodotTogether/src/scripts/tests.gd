@@ -9,8 +9,16 @@ var test_times = {}
 var longest_test_name = 0
 var running_on_start = false
 
+var created_nodes = []
+
 func _ready() -> void:
 	report_ready()
+
+func run_boot_tests() -> void:
+	running_on_start = true
+	run_tests()
+	await get_tree().process_frame
+	running_on_start = false
 
 func exec_test(f: Callable) -> void:
 	var start = Time.get_unix_time_from_system()
@@ -18,7 +26,8 @@ func exec_test(f: Callable) -> void:
 	var time = Time.get_unix_time_from_system() - start
 	
 	var test_name = str(f.get_method())
-	var spaced_name = test_name + " ".repeat(longest_test_name - test_name.length())
+	var separator = ".".repeat(longest_test_name - test_name.length())
+	var spaced_name = test_name + " " + separator
 	
 	test_times[test_name] = time
 	
@@ -28,6 +37,16 @@ func exec_test(f: Callable) -> void:
 	else:
 		print_rich("%s : [color=red]FAIL[/color]   %s s" % [spaced_name, time])
 		fail_count += 1
+		
+	cleanup_tests()
+
+func cleanup_tests() -> void:
+	for i in created_nodes:
+		if i and i is Node:
+			i.queue_free()
+		else:
+			created_nodes.erase(i)
+			#printerr("%s is not a Node, but was added to created_nodes" % i)
 
 func run_tests() -> void:
 	if not main:
@@ -37,6 +56,7 @@ func run_tests() -> void:
 	print("--- Running GodotTogether tests ---")
 	
 	var test_names = []
+	var start = Time.get_unix_time_from_system()
 	
 	for i in get_method_list():
 		if i["name"].begins_with("test_"):
@@ -50,7 +70,7 @@ func run_tests() -> void:
 		exec_test(get(func_name))
 	
 	print()
-	print("Testing complete")
+	print("Testing complete. Took: %s s" % [Time.get_unix_time_from_system() - start])
 	print("Slowest: ", get_by_slowest().slice(0, 5))
 	
 	var fail_str = fail_count
@@ -96,27 +116,26 @@ func check_version(ver: String) -> String:
 	
 	return ""
 
-func test_debug() -> bool:
-	if main.node_sync.always_scan:
-		printerr("node_sync.always_scan should be false")
-		return false
-	
-	return true
-
 func test_ui() -> bool:
-	var signing_menu = main.get_gui().get_node("mainMenu/settings/main/scroll/vbox/updateSigning")
+	var gui = main.get_gui()
 	
-	if not signing_menu:
-		printerr("Signing menu not found")
+	if not gui:
+		printerr("get_gui() failed")
 		return false
 	
-	if signing_menu.visible:
-		printerr("Release signing menu should be hidden")
+	var menu_window = gui.get_menu_window()
+	
+	if not menu_window:
+		printerr("get_menu_window() failed. Make sure the script is set")
+		return false
+	
+	var settings = menu_window.get_settings_gui()
+	
+	if not settings:
+		printerr("get_settings_gui() failed. Make sure the script is set")
 		return false
 	
 	if running_on_start:
-		var settings = main.gui.get_menu_window().get_settings_gui()
-		
 		if not settings:
 			printerr("Settings window not found")
 			return false
@@ -160,6 +179,23 @@ func test_versions() -> bool:
 	
 	return ok 
 
+func test_internals() -> bool:
+	var gui = main.get_gui()
+	
+	var node_wrappers = [
+		gui.scene_editor_tabs,
+		gui.scene_tree_editor,
+		gui.external_file_change_dialog,
+		gui.external_script_change_dialog
+	]
+	
+	for i: GDTNodeWrapper in node_wrappers:
+		if not i.get_wrapped_node():
+			printerr("Wrapper %s failed" % i)
+			return false
+	
+	return true
+
 func test_plugin_version() -> bool:
 	var ver = main.get_plugin_version()
 	var err = check_version(ver)
@@ -168,17 +204,62 @@ func test_plugin_version() -> bool:
 		printerr("Invalid plugin version %s")
 		return false
 	
-	if not FileAccess.file_exists("res://addons/GodotTogether/.dev") and ver == "unreleased":
+	if not main.is_dev_version() and ver == "unreleased":
 		printerr("The plugin version must not be 'unreleased' in a release build")
 		return false
 	
 	return true
 
-func test_resource_encoding() -> bool:
+func test_rpc_checksum() -> bool:
+	var a = main.get_global_rpc_checksum()
+	var b = main.get_global_rpc_checksum()
+	
+	if a != b:
+		printerr("RPC checksum doesn't match %s != %s" % [a, b])
+		return false
+	
+	if a == 0:
+		printerr("Global RPC checksum is 0")
+		return false
+	
+	if a == -1:
+		printerr("Global RPC checksum is -1")
+		return false
+	
+	var checksums = []
+	
+	for i in main.components:
+		var sum = GDTUtils.get_rpc_checksum(i)
+		
+		if sum != 0 and sum in checksums:
+			printerr("Duplicate RPC checksum for %s" % i)
+			printerr(checksums)
+			return false
+			
+		checksums.append(sum)
+	
+	if not checksums:
+		printerr("RPC checksum list empty")
+		return false
+	
+	return true
+
+func test_disconnect_reasons() -> bool:
+	for code in GDTUser.DisconnectReason.values():
+		var msg = GDTUser.disconnect_reason_to_string(code)
+		
+		if "Unknown status" in msg:
+			var key = GDTUser.DisconnectReason.find_key(code)
+			printerr("No string message for disconnect reason %s (%s)" % [code, key])
+			return false
+	
+	return true
+
+func test_local_resource_encoding() -> bool:
 	var a = StandardMaterial3D.new()
 	a.albedo_texture = NoiseTexture2D.new()
 	
-	var encoded = GDTNodeSync.encode_resource(a)
+	var encoded = main.node_sync.encode_resource(a)
 	
 	if not encoded:
 		printerr("encoded is null")
@@ -188,7 +269,7 @@ func test_resource_encoding() -> bool:
 		printerr("Encoded not recognized as an encoded resource")
 		return false
 	
-	var decoded = GDTNodeSync.decode_resource(encoded)
+	var decoded = main.node_sync.decode_resource(encoded)
 	
 	if not decoded:
 		printerr("decoded is null")
@@ -200,6 +281,192 @@ func test_resource_encoding() -> bool:
 	
 	if not decoded.albedo_texture:
 		printerr("Missing 'albedo_texture'")
+		return false
+	
+	return true
+
+func test_nested_local_resource_encoding() -> bool:
+	var mesh = BoxMesh.new()
+	var mat = StandardMaterial3D.new()
+	
+	mat.albedo_color = Color.RED
+	mesh.material = mat
+	
+	var encoded = main.node_sync.encode_resource(mesh)
+	
+	if not encoded:
+		printerr("Encoding failed")
+		return false
+	
+	if not GDTNodeSync.is_encoded_resource(encoded["props"]["material"]):
+		printerr("'material' not encoded as resource")
+		return false
+	
+	var decoded = main.node_sync.decode_resource(encoded)
+	
+	if not decoded:
+		printerr("Decoding failed")
+		return false
+	
+	if not decoded.material:
+		printerr("Material is null")
+		return false
+	
+	return true
+
+func test_resource_encoding_setget_props() -> bool:
+	var tset = TileSet.new()
+	
+	var img = load("res://addons/GodotTogether/src/img/x.svg")
+	
+	if not img:
+		printerr("Unable to load sample texture")
+		return false
+	
+	var src = TileSetAtlasSource.new()
+	src.texture = img
+	tset.add_source(src)
+	
+	tset.tile_size = Vector2(2, 8)
+	tset.add_occlusion_layer()
+	tset.set_occlusion_layer_light_mask(0, 2)
+	
+	var encoded: Dictionary = main.node_sync.encode_resource(tset)
+	var decoded: TileSet = main.node_sync.decode_resource(encoded, true)
+	
+	if not decoded:
+		printerr("Decoded is null")
+		return false
+	
+	var decoded_mask = decoded.get_occlusion_layer_light_mask(0)
+	
+	if decoded_mask != tset.get_occlusion_layer_light_mask(0):
+		printerr("Occlusion layer mask mismatch")
+		return false
+	
+	var decoded_src = decoded.get_source(0)
+	
+	if not decoded_src:
+		printerr("Source 0 is null")
+		return false
+		
+	if not decoded_src is TileSetAtlasSource:
+		printerr("Source 0 not TileSetAtlasSource: %s" % decoded_src.get_class())
+		return false
+		
+	if decoded_src.texture.resource_path != src.texture.resource_path:
+		printerr("Texture path mismatch")
+		return false
+	
+	return true
+
+func test_file_resource_encoding() -> bool:
+	const PATH = "res://addons/GodotTogether/src/scenes/Avatar3D/material.tres"
+	
+	if not FileAccess.file_exists(PATH):
+		printerr("Material used in testing missing: %s" % PATH)
+		return false
+	
+	var loaded = load(PATH)
+	
+	if not loaded is StandardMaterial3D:
+		printerr("Test material should be StandardMaterial3D")
+		return false
+	
+	loaded = loaded as StandardMaterial3D
+	
+	var encoded = main.node_sync.encode_resource(loaded)
+	
+	if not encoded:
+		printerr("Encoding failed")
+		return false
+	
+	var decoded = main.node_sync.decode_resource(encoded, true)
+	
+	if not decoded:
+		printerr("Decoding failed")
+		return false
+	
+	if decoded.get_class() != loaded.get_class():
+		printerr("Wrong class: %s" % decoded.get_class())
+		return false
+	
+	if loaded.albedo_color != decoded.albedo_color:
+		printerr("albedo_color wrong")
+		return false
+	
+	return true
+
+func test_callable_encoding() -> bool:
+	var encoded_original = GDTNodeSync.encode_callable_ref(_dummy_function)
+	var encoded_bound = GDTNodeSync.encode_callable_ref(_dummy_function.bind("Hello"))
+	
+	if not encoded_original:
+		printerr("encoded_original empty")
+		return false
+	
+	if not encoded_bound:
+		printerr("encoded_bound empty")
+		return false
+	
+	var decoded_original = GDTNodeSync.decode_callable_ref(self, encoded_original)
+	var decoded_bound = GDTNodeSync.decode_callable_ref(self, encoded_bound)
+	
+	if decoded_original == GDTNodeSync._invalid_callable:
+		printerr("decoded_original is invalid")
+		return false
+	
+	if decoded_bound == GDTNodeSync._invalid_callable:
+		printerr("decoded_bound is invalid")
+		return false
+	
+	var decoded_original_res = decoded_original.call()
+	var decoded_bound_res = decoded_bound.call()
+	
+	if decoded_original_res != "":
+		printerr("decoded_original() <empty string> != '%s'" % decoded_original_res)
+		return false
+	
+	if decoded_bound_res != "Hello":
+		printerr("decoded_bound() '%s' != 'Hello'" % decoded_bound_res)
+		return false
+	
+	
+	return true
+
+func test_connection_distinction() -> bool:
+	var node = Node.new()
+	created_nodes.append(node)
+	
+	node.tree_entered.connect(func(): pass)
+	node.tree_entered.connect(_dummy_function, ConnectFlags.CONNECT_PERSIST)
+	
+	var con_dict = GDTNodeSync.get_select_connection_dict(node, ["tree_entered"])
+	
+	if not "tree_entered" in con_dict:
+		printerr("'tree_entered' missing: %s" % con_dict)
+		return false
+	
+	var cons = con_dict["tree_entered"]
+	
+	if cons.size() != 1:
+		printerr("init_cons size mismatch %s != 1" % cons.size())
+		return false
+	
+	GDTNodeSync.clear_user_signal_connections(node, "tree_entered")
+	
+	var cleared_cons = GDTNodeSync.get_user_signal_connections(node, "tree_entered")
+	var all_cons = node.get_signal_connection_list("tree_entered")
+	
+	if not cleared_cons.is_empty():
+		printerr("clear_user_signal_connections() failed")
+		return false
+	
+	if all_cons.size() != 1:
+		printerr(
+			"Post-clear all_cons size mismatch %s != 1. Likely cleared too much." % 
+			all_cons.size()
+		)
 		return false
 	
 	return true
@@ -321,14 +588,15 @@ func test_compare_dicts() -> bool:
 
 func test_hash_dict() -> bool:
 	var lbl = Label.new()
+	created_nodes.append(lbl)
 	lbl.text = "Hello"
 	
 	# -- Unchanged -- #
 	
-	var h1 = GDTNodeSync.get_hash_dict(lbl)
-	var h1_unchanged = GDTNodeSync.get_hash_dict(lbl)
+	var h1 = main.node_sync.get_property_hash_dict(lbl)
+	var h1_unchanged = main.node_sync.get_property_hash_dict(lbl)
 	
-	var diff_unchanged = GDTUtils.compare_dicts(h1, h1_unchanged)
+	var diff_unchanged = GDTNodeSync.get_property_diff(h1, h1_unchanged)
 	
 	if not diff_unchanged.is_empty():
 		printerr("Hashes differ without changes: %s", diff_unchanged)
@@ -340,9 +608,9 @@ func test_hash_dict() -> bool:
 	lbl.visible = false
 	lbl.label_settings = LabelSettings.new()
 	
-	var h2 = GDTNodeSync.get_hash_dict(lbl)
+	var h2 = main.node_sync.get_property_hash_dict(lbl)
 	
-	var diff2 = GDTUtils.compare_dicts(h1, h2)
+	var diff2 = GDTNodeSync.get_property_diff(h1, h2)
 	var expected_diff2 = ["text", "visible", "label_settings"]
 	
 	if diff2.size() != expected_diff2.size():
@@ -358,10 +626,10 @@ func test_hash_dict() -> bool:
 	
 	lbl.label_settings = LabelSettings.new()
 	
-	var h3 = GDTNodeSync.get_hash_dict(lbl)
+	var h3 = main.node_sync.get_property_hash_dict(lbl)
 	
-	var diff3 = GDTUtils.compare_dicts(h2, h3)
-	var expected_diff3 = ["label_settings/."]
+	var diff3 = GDTNodeSync.get_property_diff(h2, h3)
+	var expected_diff3 = ["label_settings:."]
 	
 	if diff3.size() != expected_diff3.size():
 		printerr("Diff wrong: '%s' != '%s'" % [expected_diff3, diff3])
@@ -374,22 +642,42 @@ func test_hash_dict() -> bool:
 	
 	return true
 
-static func test_setget_nested() -> bool:
+func test_setget_nested() -> bool:
 	var dict = {
 		"a": {
 			"b": null
 		}
 	}
 	
-	GDTUtils.set_nested(dict, "a/b", "c")
+	if not GDTUtils.has_nested(dict, "a/b"):
+		printerr("has_nested() should return true")
+		return false
+		
+	if GDTUtils.has_nested(dict, "a/aaaaaaaaaaaaaa"):
+		printerr("has_nested() should return false for nonexistent path")
+		return false
+	
+	if not GDTUtils.set_nested(dict, "a/b", "c"):
+		printerr("set_nested() should return true")
+		return false
+	
 	var dict_val = GDTUtils.get_nested(dict, "a/b")
 	
 	if dict_val != "c":
 		printerr("Dict 'c' != '%s'" % dict_val)
 		return false
 	
+	if not GDTUtils.erase_nested(dict, "a/b"):
+		printerr("erase_nested() should return true")
+		return false
+	
+	if GDTUtils.has_nested(dict, "a/b"):
+		printerr("erase_nested() failed at deleting the path")
+		return false
+	
 	var lbl = Label.new()
 	var lbl_settings = LabelSettings.new()
+	created_nodes.append(lbl)
 	lbl.label_settings = lbl_settings
 	
 	GDTUtils.set_nested(lbl, "label_settings/font_size", 17)
@@ -402,11 +690,12 @@ static func test_setget_nested() -> bool:
 	
 	return true
 
-static func test_ignored_properties() -> bool:
+func test_ignored_properties() -> bool:
 	var node3d = Node3D.new()
+	created_nodes.append(node3d)
 	
-	var ignored = GDTNodeSync.get_ignored_properties(node3d)
-	var expected = ["owner", "multiplayer", "global_position", "global_transform"]
+	var ignored = main.node_sync.get_ignored_properties(node3d)
+	var expected = ["owner", "multiplayer"]
 	
 	for i in expected:
 		if not i in ignored:
@@ -415,16 +704,23 @@ static func test_ignored_properties() -> bool:
 	
 	return true
 
-static func test_property_keys() -> bool:
-	var node3d = Node3D.new()
+func test_property_keys() -> bool:
+	var node3d = Sprite2D.new()
+	created_nodes.append(node3d)
 	
-	var keys = GDTNodeSync.get_property_keys(node3d)
+	var keys = main.node_sync.get_property_keys(node3d)
 	
 	var essentials = ["name", "position", "visible"]
+	var ignores = []
 	
 	for i in essentials:
-		if not i in essentials:
-			printerr("%s not found " % i)
+		if not i in keys:
+			printerr("%s not found in Node2D keys" % i)
+			return false
+	
+	for i in ignores:
+		if i in keys:
+			printerr("Ignored %s found in Node2D keys" % i)
 			return false
 	
 	for i in GDTNodeSync.IGNORED_PROPERTIES["Node"]:
@@ -432,19 +728,445 @@ static func test_property_keys() -> bool:
 			printerr("%s found" % i)
 			return false
 	
-	for i in GDTNodeSync.IGNORED_PROPERTIES["Node3D"]:
-		if i in keys:
-			printerr("%s found" % i)
+	return true
+
+func test_setget_property_dict() -> bool:
+	const METHOD_KEYS = ["set", "get", "has", "reset"]
+	const ESSENTIALS = []
+	
+	for node_class in GDTNodeSync.SETGET_PROPERTIES.keys():
+		if not ClassDB.class_exists(node_class):
+			printerr("Class '%s' doesn't exist" % node_class)
 			return false
+		
+		var class_entry = GDTNodeSync.SETGET_PROPERTIES[node_class]
+		
+		if typeof(class_entry) == TYPE_STRING:
+			if not class_entry in GDTNodeSync.SETGET_PROPERTIES:
+				printerr("Duplicate setget entry %s not found" % class_entry)
+				return false
+			
+			continue
+		
+		for prop in class_entry.keys():
+			var prop_entry = class_entry[prop]
+			
+			for key in ESSENTIALS:
+				if not key in prop_entry:
+					printerr("Missing '%s' in %s of class %s" % [key, prop, node_class])
+					return false
+			
+			for method_key in METHOD_KEYS:
+				if not method_key in prop_entry:
+					continue
+				
+				var method_entry = prop_entry[method_key]
+				
+				if method_entry is String:
+					if not ClassDB.class_has_method(node_class, method_entry):
+						printerr("%s has no method '%s'" % [node_class, method_entry])
+						return false
+				elif method_entry is Dictionary:
+					var key_types = {
+						"func": TYPE_STRING,
+						"pre_args": TYPE_ARRAY,
+						"post_args": TYPE_ARRAY,
+						"target": TYPE_OBJECT
+					}
+					
+					if not "func" in method_entry:
+						printerr("Missing 'func' in '%s' of %s:%s" % [method_key, node_class, prop])
+						return false
+						
+					var func_val = method_entry["func"]
+					
+					if func_val is String:
+						if not "target" in method_entry:
+							if not ClassDB.class_has_method(node_class, func_val):
+								printerr("%s has no method '%s'" % [node_class, method_entry["func"]])
+								return false
+					
+					for key in method_entry.keys():
+						if not key in key_types:
+							printerr("Unexpected '%s' in %s '%s'" % [key, node_class, prop])
+							return false
+						
+						var res_type = typeof(method_entry[key])
+						var exp_type = key_types[key]
+						
+						if res_type != exp_type:
+							printerr(
+								"Type mismatch %s '%s' %s '%s' != %s" % 
+								[node_class, prop, key, type_string(res_type), type_string(exp_type)]
+							)
+							
+							return false
+					
+				else:
+					printerr("Invalid method entry type of '%s' in %s:%s" % [method_key, node_class, prop])
+					return false
 	
 	return true
 
-static func test_node_change_applying() -> bool:
+func test_basic_setget_props() -> bool:
 	var lbl = Label.new()
+	created_nodes.append(lbl)
+	
+	var non_setget = [
+		"text",
+		"label_settings:.",
+		"label_settings:font_size"
+	]
+	
+	for path in non_setget:
+		if main.node_sync.is_setget_property(lbl, path):
+			printerr("Should not be recognized as setget: %s" % path)
+			return false
+	
+	var h1 = main.node_sync.get_property_hash_dict(lbl)
+	
+	lbl.add_theme_font_size_override("font_size", 42)
+	
+	var h2 = main.node_sync.get_property_hash_dict(lbl)
+	var diff = GDTNodeSync.get_property_diff(h1, h2)
+	
+	if diff.size() != 1:
+		printerr("Diff wrong: %s" % diff)
+		return false
+	
+	var prop = diff[0]
+	const expected_prop = "theme_override_font_sizes/font_size"
+	
+	if prop != expected_prop:
+		printerr("'%s' != '%s'" % [prop, expected_prop])
+		return false
+	
+	if not main.node_sync.is_setget_property(lbl, prop):
+		printerr("Property not reported as setget")
+		return false
+	
+	main.node_sync.set_setget_property(lbl, prop, 19)
+	
+	var val = lbl.get_theme_font_size("font_size")
+	
+	if val != 19:
+		printerr("set failed: %s != %s" % [val, 19])
+		return false
+	
+	var def = lbl.get_theme_default_font_size()
+	
+	main.node_sync.set_setget_property(lbl, prop, def)
+	
+	# Godot seems to reset it on its own after a frame now.
+	# This doesn't seem important
+	
+	#if lbl.has_theme_font_size_override("font_size"):
+		#printerr("set didn't reset with default value")
+		#return false
+	
+	return true
+
+func test_setget_arg_extraction() -> bool:
+	var prop_dict = {
+		"theme_override_font_sizes/?": [
+			{
+				"path": "theme_override_font_sizes/font_size",
+				"res": ["font_size"]
+			}
+		],
+		
+		"occlusion_layer_?/light_mask": [
+			{
+				"path": "occlusion_layer_12/light_mask",
+				"res": ["12"]
+			}
+		]
+	}
+	
+	for source in prop_dict.keys():
+		for test in prop_dict[source]:
+			var path = test["path"]
+			var exp_res = test["res"]
+			
+			var res = main.node_sync.extract_setget_property_string_args(path, source)
+			
+			if res.size() != exp_res.size():
+				printerr("Mismatch: %s != %s" % [res, exp_res])
+				return false
+			
+			for i in exp_res.size():
+				if exp_res[i] != res[i]:
+					printerr("Mismatch: %s != %s" % [res, exp_res])
+					return false
+	
+	return true
+
+func test_setget_arg_processing() -> bool:
+	var prop_dict = {
+		"hello/?": {
+			"method": {
+				"pre_args": ["?int"]
+			},
+			"props": [
+				"hello/0",
+				"hello/1",
+				"hello/-5",
+				"hello/129"
+			],
+			"exp_args": [
+				[0],
+				[1],
+				[-5],
+				[129]
+			]
+		},
+		"thing/?_?": {
+			"method": {
+					"pre_args": ["?int"],
+					"post_args": ["?"]
+			},
+			"props": [
+				"thing/16_hello",
+				"thing/5_cuh",
+				"thing/123_45"
+			],
+			"exp_args": [
+				[16, "hello"],
+				[5, "cuh"],
+				[123, "45"]
+			]
+		},
+		"empty": {
+			"method": {},
+			"props": [
+				"empty"
+			],
+			"exp_args": [
+				[]
+			]
+		}
+	}
+	
+	for entry_name in prop_dict.keys():
+		var entry: Dictionary = prop_dict[entry_name]
+		var test_props: Array = entry["props"]
+		var exp_arg_list: Array = entry["exp_args"]
+		
+		for i in test_props.size():
+			var property = test_props[i]
+			var exp_args = exp_arg_list[i]
+			
+			var res_args = main.node_sync.get_setget_func_args(entry["method"], entry_name, property)
+			
+			if exp_args.size() != res_args.size():
+				printerr("Arg mismatch: '%s' %s != %s" % [property, res_args, exp_args])
+				return false
+			
+			for arg_i in res_args.size():
+				if res_args[arg_i] != exp_args[arg_i]:
+					printerr("Arg mismatch: '%s' %s != %s" % [property, res_args, exp_args])
+					return false
+	
+	return true
+
+func test_object_setget_props() -> bool:
+	var lbl = Label.new()
+	created_nodes.append(lbl)
+	
+	var h1 = main.node_sync.get_property_hash_dict(lbl)
+	
+	var style1 = StyleBoxFlat.new()
+	style1.bg_color = Color.RED
+	
+	lbl.add_theme_stylebox_override("normal", style1)
+	
+	var h2 = main.node_sync.get_property_hash_dict(lbl)
+	var diff = GDTNodeSync.get_property_diff(h1, h2)
+	
+	if diff.size() != 1:
+		printerr("Diff wrong: %s" % diff)
+		return false
+	
+	var prop = diff[0]
+	const expected_prop = "theme_override_styles/normal"
+	
+	if prop != expected_prop:
+		printerr("'%s' != '%s'" % [prop, expected_prop])
+		return false
+	
+	if not main.node_sync.is_setget_property(lbl, prop):
+		printerr("Property not reported as setget")
+		return false
+	
+	var style2 = StyleBoxFlat.new()
+	style2.bg_color = Color.BLUE
+	
+	main.node_sync.set_setget_property(lbl, prop, style2)
+	
+	var val = lbl.get_theme_stylebox("normal")
+	
+	if not val:
+		printerr("set failed. got null")
+		return false
+	
+	if val.bg_color != style2.bg_color:
+		printerr("set failed. bg_color: %s != BLUE" % val.bg_color)
+		return false
+	
+	return true
+
+func test_node_change_applying_deep_setget() -> bool:
+	var texture = load("res://icon.svg")
+	
+	if not texture:
+		push_warning("res://icon.svg doesn't exist in project. The test cannot continue")
+		return true
+	
+	var tmap = TileMapLayer.new()
+	var tset = TileSet.new()
+	
+	created_nodes.append(tmap)
+	tmap.tile_set = tset
+	
+	var h1 = main.node_sync.get_property_hash_dict(tmap)
+	
+	var source = TileSetAtlasSource.new()
+	source.texture = texture
+	tset.add_source(source)
+	
+	var h2 = main.node_sync.get_property_hash_dict(tmap)
+	
+	var diff = GDTNodeSync.get_property_diff(h1, h2)
+	
+	if not "tile_set:sources/0" in diff:
+		printerr("tile_set:sources/0 not found in diff")
+		return false
+	
+	var props = main.node_sync.get_select_property_dict(tmap, diff)
+	
+	var tmap_output = TileMapLayer.new()
+	tmap_output.tile_set = TileSet.new()
+	
+	created_nodes.append(tmap_output)
+	
+	main.node_sync.apply_property_dict(tmap_output, props)
+	
+	if not tmap_output.tile_set:
+		printerr("TileSet not set")
+		return false
+	
+	if tmap.tile_set.get_source_count() != 1:
+		printerr("TileSet source count %s != 1" % tmap.tile_set.get_source_count())
+		return false
+	
+	var source_output = tmap.tile_set.get_source(0)
+	
+	if not source_output:
+		printerr("Source is null")
+		return false
+		
+	if not source_output is TileSetAtlasSource:
+		printerr("Expected TileSetAtlasSource, got %s" % source_output.get_class())
+		return false
+	
+	source_output = source_output as TileSetAtlasSource
+	
+	if not source_output.texture:
+		printerr("Source texture not set")
+		return false
+	
+	if source_output.texture.resource_path != texture.resource_path:
+		printerr("Texture path '%s' != '%s'" % [source_output.texture.resource_path, texture.resource_path])
+		return false
+	
+	return true
+
+func test_setget_remove() -> bool:
+	var tmap = TileMap.new()
+	created_nodes.append(tmap)
+	tmap.tile_set = TileSet.new()
+	
+	tmap.tile_set.add_occlusion_layer(0)
+	tmap.tile_set.set_occlusion_layer_light_mask(0, 9)
+	
+	if tmap.tile_set.get_occlusion_layers_count() == 0:
+		printerr("Occlusion layer not initially added")
+		return false
+	
+	var prop = "tile_set:occlusion_layer_0/light_mask"
+	var sub_prop = prop.split(":")[1]
+	
+	if not main.node_sync.is_setget_property(tmap, prop):
+		printerr("Not recognized as setget: %s" % prop)
+		return false
+	
+	if not main.node_sync.is_setget_property(tmap.tile_set, sub_prop):
+		printerr("Not recognized as setget: %s" % sub_prop)
+		return false
+	
+	main.node_sync.apply_property_dict(tmap, {
+		prop: null
+	})
+	
+	if tmap.tile_set.get_occlusion_layers_count() != 0:
+		printerr("Occlusion layer not removed")
+		return false
+	
+	return true
+
+func test_setget_nullable_remove() -> bool:
+	var tmap = TileMap.new()
+	created_nodes.append(tmap)
+	
+	tmap.tile_set = TileSet.new()
+	
+	tmap.tile_set.add_physics_layer()
+	tmap.tile_set.set_physics_layer_physics_material(0, PhysicsMaterial.new())
+	tmap.tile_set.set_physics_layer_collision_mask(0, 2)
+	
+	tmap.tile_set.add_physics_layer()
+	tmap.tile_set.set_physics_layer_collision_mask(1, 7)
+	
+	# This is what happens when a physics layer gets removed
+	main.node_sync.apply_property_dict(tmap, {
+		"tile_set:physics_layer_0/collision_layer": null,
+		"tile_set:physics_layer_0/collision_mask": null,
+		"tile_set:physics_layer_0/collision_priority": null,
+		"tile_set:physics_layer_0/physics_material": null
+	})
+	
+	var layer_count = tmap.tile_set.get_physics_layers_count()
+	
+	if layer_count == 2:
+		printerr("Physics layer not removed")
+		printerr("Count:", tmap.tile_set.get_physics_layers_count())
+		printerr("Material:", tmap.tile_set.get_physics_layer_physics_material(0))
+		return false
+	
+	if layer_count < 1:
+		printerr("Too much layers removed")
+		return false
+		
+	if layer_count != 1:
+		printerr("Layers were added instead of removed")
+		return false
+	
+	var mask_val = tmap.tile_set.get_physics_layer_collision_mask(0)
+	
+	if mask_val != 7:
+		printerr("Collision mask %s != %s" % [mask_val, 7])
+		return false
+	
+	return true
+
+func test_node_change_applying() -> bool:
+	var lbl = Label.new()
+	created_nodes.append(lbl)
+	
 	lbl.label_settings = LabelSettings.new()
 	lbl.label_settings.font_size = 7
 	
-	var h1 = GDTNodeSync.get_hash_dict(lbl)
+	var h1 = main.node_sync.get_property_hash_dict(lbl)
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color.RED
 	
@@ -453,18 +1175,19 @@ static func test_node_change_applying() -> bool:
 	lbl.label_settings = LabelSettings.new()
 	lbl.label_settings.font_color = Color.RED
 	
-	var h2 = GDTNodeSync.get_hash_dict(lbl)
+	var h2 = main.node_sync.get_property_hash_dict(lbl)
 	
-	var diff = GDTUtils.compare_dicts(h1, h2)
-	var props = GDTNodeSync.get_select_property_dict(lbl, diff)
+	var diff = GDTNodeSync.get_property_diff(h1, h2)
+	var props = main.node_sync.get_select_property_dict(lbl, diff)
 	
 	var lbl_output = Label.new()
-	GDTNodeSync.apply_property_dict(lbl_output, props)
+	created_nodes.append(lbl_output)
+	main.node_sync.apply_property_dict(lbl_output, props)
 	
 	var has_setget = false
 	
 	for i in diff:
-		if GDTNodeSync.is_setget_property(lbl, i):
+		if main.node_sync.is_setget_property(lbl, i):
 			has_setget = true
 			break
 	
@@ -492,7 +1215,7 @@ static func test_node_change_applying() -> bool:
 		printerr("'normal' stylebox override not set")
 		return false
 	
-	var style_output = GDTNodeSync.get_setget_property(lbl_output, "theme_override_styles/normal")
+	var style_output = main.node_sync.get_setget_property(lbl_output, "theme_override_styles/normal")
 	
 	if not style_output:
 		printerr("Stylebox is null")
@@ -508,143 +1231,10 @@ static func test_node_change_applying() -> bool:
 	
 	return true
 
-func test_setget_property_dict() -> bool:
-	const METHOD_KEYS = ["set", "get", "has", "reset"]
-	const ESSENTIALS = []
-	
-	for node_class in GDTNodeSync.SETGET_PROPERTIES.keys():
-		if not ClassDB.class_exists(node_class):
-			printerr("Class '%s' doesn't exist" % node_class)
-			return false
-		
-		var class_entry: Dictionary = GDTNodeSync.SETGET_PROPERTIES[node_class]
-		
-		for prop in class_entry.keys():
-			var prop_entry = class_entry[prop]
-			
-			for key in ESSENTIALS:
-				if not key in prop_entry:
-					printerr("Missing '%s' in %s of class %s" % [key, prop, node_class])
-					return false
-			
-			for method_key in METHOD_KEYS:
-				if not method_key in prop_entry:
-					continue
-				
-				var method_entry = prop_entry[method_key]
-				
-				if method_entry is String:
-					if not ClassDB.class_has_method(node_class, method_entry):
-						printerr("%s has no method '%s'" % [node_class, method_entry])
-						return false
-				elif method_entry is Dictionary:
-					if not "func" in method_entry:
-						printerr("Missing 'func' in '%s' of %s:%s" % [method_key, node_class, prop])
-						return false
-						
-					if not ClassDB.class_has_method(node_class, method_entry["func"]):
-						printerr("%s has no method '%s'" % [node_class, method_entry["func"]])
-						return false
-					
-				else:
-					printerr("Invalid method entry type of '%s' in %s:%s" % [method_key, node_class, prop])
-					return false
-	
-	return true
-
-static func test_basic_setget_props() -> bool:
-	var lbl = Label.new()
-	var h1 = GDTNodeSync.get_hash_dict(lbl)
-	
-	lbl.add_theme_font_size_override("font_size", 42)
-	
-	var h2 = GDTNodeSync.get_hash_dict(lbl)
-	var diff = GDTUtils.compare_dicts(h1, h2)
-	
-	if diff.size() != 1:
-		printerr("Diff wrong: %s" % diff)
-		return false
-	
-	var prop = diff[0]
-	const expected_prop = "theme_override_font_sizes/font_size"
-	
-	if prop != expected_prop:
-		printerr("'%s' != '%s'" % [prop, expected_prop])
-		return false
-	
-	if not GDTNodeSync.is_setget_property(lbl, prop):
-		printerr("Property not reported as setget")
-		return false
-	
-	GDTNodeSync.set_setget_property(lbl, prop, 19)
-	
-	var val = lbl.get_theme_font_size("font_size")
-	
-	if val != 19:
-		printerr("set failed: %s != %s" % [val, 19])
-		return false
-	
-	var def = lbl.get_theme_default_font_size()
-	
-	GDTNodeSync.set_setget_property(lbl, prop, def)
-	
-	# Godot seems to reset it on its own after a frame now.
-	# This doesn't seem important
-	
-	#if lbl.has_theme_font_size_override("font_size"):
-		#printerr("set didn't reset with default value")
-		#return false
-	
-	return true
-
-static func test_object_setget_props() -> bool:
-	var lbl = Label.new()
-	var h1 = GDTNodeSync.get_hash_dict(lbl)
-	
-	var style1 = StyleBoxFlat.new()
-	style1.bg_color = Color.RED
-	
-	lbl.add_theme_stylebox_override("normal", style1)
-	
-	var h2 = GDTNodeSync.get_hash_dict(lbl)
-	var diff = GDTUtils.compare_dicts(h1, h2)
-	
-	if diff.size() != 1:
-		printerr("Diff wrong: %s" % diff)
-		return false
-	
-	var prop = diff[0]
-	const expected_prop = "theme_override_styles/normal"
-	
-	if prop != expected_prop:
-		printerr("'%s' != '%s'" % [prop, expected_prop])
-		return false
-	
-	if not GDTNodeSync.is_setget_property(lbl, prop):
-		printerr("Property not reported as setget")
-		return false
-	
-	var style2 = StyleBoxFlat.new()
-	style2.bg_color = Color.BLUE
-	
-	GDTNodeSync.set_setget_property(lbl, prop, style2)
-	
-	var val = lbl.get_theme_stylebox("normal")
-	
-	if not val:
-		printerr("set failed. got null")
-		return false
-	
-	if val.bg_color != style2.bg_color:
-		printerr("set failed. bg_color: %s != BLUE" % val.bg_color)
-		return false
-	
-	return true
-
 func test_scenes() -> bool:
 	var scenes = [
-		GodotTogether.GUI_SCENE,
-		GodotTogether.CHAT_SCENE,
+		main.gui_scene,
+		main.chat_scene,
 		main.dual.avatar_2d_scene,
 		main.dual.avatar_2d_scene
 	]
@@ -662,7 +1252,7 @@ func test_scenes() -> bool:
 		var ins = scene.instantiate()
 		
 		if not ins:
-			printerr("Failed to instantiate: %s" % scene.resource_path)
+			printerr("Failed to instantiate scene at index %s" % i)
 			ok = false
 			continue
 		
@@ -698,6 +1288,27 @@ func test_path_validation() -> bool:
 	
 	return true
 
+func test_updater() -> bool:
+	if not main.updater:
+		printerr("Updater is null")
+		return false
+	
+	var url = main.updater.GITHUB_RELEASE_URL
+	
+	if not url.begins_with("https://"):
+		printerr("Invalid release URL")
+		return false
+	
+	if not url.contains("Wolfyxon"):
+		printerr("URL does not contain 'Wolfyxon'")
+		return false
+		
+	if not url.contains("GodotTogether"):
+		printerr("URL does not contain GodotTogether")
+		return false
+	
+	return true
+
 func test_updater_crypto() -> bool:
 	if not main.updater.get_key():
 		printerr("Public key does not load")
@@ -723,7 +1334,7 @@ func test_updater_crypto() -> bool:
 					d873a3932d6b4aee5ebc0ec0b60e949ad95ee27d4f8ef7d594e86e813e88da48a5ebc8a263291
 					9328a27f4adacbb493df293"
 	
-	var sig = sig_text.remove_chars("\n\t ").hex_decode()
+	var sig = sig_text.remove_chars("\r\n\t\ufffd ").hex_decode()
 	
 	if not sig:
 		printerr("Unable to decode hex signature into buffer. Try restarting Godot")
@@ -823,53 +1434,31 @@ func test_runaway_keys() -> bool:
 	
 func test_root_finding() -> bool:
 	var data = {
-		"files_first_rootless": {
+		"store_format": {
 			"paths": [
-				"file",
-				"file2",
-				"dir/",
-				"dir/subfile",
-				"dir/dir/"
+				"addons/GodotTogether/src/",
+				"addons/GodotTogether/src/script.gd",
+				"addons/GodotTogether/plugin.cfg"
 			],
-			"res": ""
+			"res": "addons/GodotTogether/"
 		},
 		
-		"files_first_with_root": {
+		"rootless_format": {
 			"paths": [
-				"main/",
-				"main/a",
-				"main/dir/",
-				"main/dir/b",
-			],
-			"res": "main/"
-		},
-		
-		"unordered_rootless": {
-			"paths": [
-				"src/script",
 				"plugin.cfg",
-				"src/thingthing",
-				"src/hello/",
-				"thing.gd",
-				"src/hello/hi",
+				"src/",
+				"src/script.gd"
 			],
 			"res": ""
 		},
 		
-		"no_dirs": {
-			"paths": ["a", "b", "c", "d"],
-			"res": ""
-		},
-		
-		"joke_root": {
+		"one_root_format": {
 			"paths": [
-				"main/",
-				"main/a",
-				"main/b",
-				"mainiac/",
-				"mainiac/hi"
+				"GodotTogether/plugin.cfg",
+				"GodotTogether/src/",
+				"GodotTogether/src/script.gd"
 			],
-			"res": ""
+			"res": "GodotTogether/"
 		}
 	}
 	
@@ -900,3 +1489,357 @@ func test_root_finding() -> bool:
 				return false
 	
 	return true
+
+static func test_detool() -> bool:
+	var scripts = [
+		[
+			"@tool",
+			"func hi"
+		],
+		[
+			"",
+			"\t",
+			"@tool ",
+			"@tool",
+			"@tool # burh",
+			"extends Node"
+		],
+		[
+			"#@tool",
+			"tool"
+		]
+	]
+	
+	for script_lines in scripts:
+		var script = GDTUtils.join(script_lines, "\n")
+		var sanitized = GDTScriptSecurity.detool_code(script)
+		var sanitized_lines = sanitized.split("\n")
+		
+		var dump_result = func():
+			printerr("-- Original --")
+			printerr(script)
+			printerr("-- Sanitized --")
+			printerr(sanitized)
+		
+		if script_lines.size() != sanitized_lines.size():
+			printerr("Line count mismatch:")
+			dump_result.call()
+			return false
+		
+		for line in sanitized_lines:
+			if line.begins_with("@tool"):
+				printerr("Sanitization failed. @tool still found")
+				dump_result.call()
+				return false
+				
+			if line.begins_with("##@tool"):
+				printerr("Already disabled @tool was sanitized")
+				dump_result.call()
+				return false
+				
+			if line.begins_with("#@tool@tool") or line.begins_with("#@tool#@tool"):
+				printerr("Broken sanitization")
+				dump_result.call()
+				return false
+	
+	return true
+
+func test_wrappers() -> bool:
+	var wrappers = [
+		main.get_gui().scene_tree_editor
+	]
+	
+	for i: GDTNodeWrapper in wrappers:
+		var node = i.get_wrapped_node()
+		
+		if not node:
+			printerr("Wrapped node not found")
+			return false
+	
+	return true
+
+func test_settings() -> bool:
+	if GDTUtils.has_readonly(GDTSettings.get_default_data()):
+		printerr("Default settings are read only")
+		return false
+	
+	if GDTUtils.has_readonly(main.settings.data):
+		printerr("Loaded settings are read only")
+		return false
+	
+	for path in GDTSettings.RENAME_MAP:
+		if GDTUtils.has_nested(GDTSettings._DEFAULT_DATA, path):
+			printerr("Default settings data contains path that gets renamed in migration: %s" % path)
+			return false
+	
+	return true
+
+func test_setting_migration() -> bool:
+	var data = {
+		"hi": {
+			"a":  "hello"
+		}
+	}
+	
+	var rename_map = {
+		"hi/a": "hi/b"
+	}
+	
+	GDTSettings.rename_data(data, rename_map)
+	
+	if GDTUtils.get_nested(data, "hi/b") != "hello":
+		printerr("Value mismatch at new path")
+		return false
+	
+	if GDTUtils.has_nested(data, "hi/a"):
+		printerr("rename_data() did not delete old path")
+		return false
+	
+	return true
+
+func test_data_encoding() -> bool:
+	var jd1 = GDTJoinData.new()
+	jd1.username = "Hello There"
+	jd1.password = "123"
+	jd1.rpc_checksum = 4256
+	jd1.protocol_version = GodotTogether.PROTOCOL_VERSION
+	
+	var jd_dict = jd1.to_dict()
+	
+	if not jd_dict:
+		printerr("Got empty or null dict")
+		return false
+	
+	var jd2 = GDTJoinData.from_dict(jd_dict)
+	
+	if not jd2:
+		printerr("Got null join data")
+		return false
+	
+	if jd1.username != jd2.username:
+		printerr("Username mismatch")
+		return false
+		
+	if jd1.password != jd2.password:
+		printerr("Password mismatch")
+		return false
+	
+	if jd1.rpc_checksum != jd2.rpc_checksum:
+		printerr("RPC checksum mismatch")
+		return false
+	
+	return true
+
+func test_fs_tree() -> bool:
+	var unsafe_paths = GDTFiles.get_file_tree("res://", true)
+	var safe_paths = GDTFiles.get_file_tree("res://", false)
+	
+	var unsafe_check_paths = [
+		get_script().resource_path,
+		"res://addons/GodotTogether/src/scripts/net/data/join_data.gd"
+	]
+	
+	var safe_check_paths = [
+		"res://project.godot"
+	]
+	
+	for i in unsafe_check_paths:
+		if not i in unsafe_paths:
+			printerr("Missing in unsafe paths: %s. Full: %s" % [i, unsafe_paths])
+			return false
+			
+		if i in safe_paths:
+			printerr("Unsafe found in safe paths: %s. Full: %s" % [i, safe_paths])
+			return false
+	
+	for i in safe_check_paths:
+		if not i in unsafe_paths:
+			printerr("Safe not found in safe paths: %s. Full: %s" % [i, safe_paths])
+	
+		if not i in safe_paths:
+			printerr("Safe not found in unsafe paths: %s. Full: %s" % [i, unsafe_paths])
+	
+	return true
+
+func test_file_chunking() -> bool:
+	var path = get_script().resource_path
+	
+	var whole_buf = FileAccess.get_file_as_bytes(path)
+	var constructed_buf = []
+	
+	GDTFileSync.read_chunks_callback(path, func(buf: PackedByteArray, _i: int):
+		constructed_buf.append_array(buf)
+	, 16)
+	
+	if whole_buf.size() != constructed_buf.size():
+		printerr("Buffer length: %s != %s" % [whole_buf.size(), constructed_buf.size()])
+		return false
+	
+	for i in whole_buf.size():
+		if whole_buf[i] != constructed_buf[i]:
+			printerr("Buffers don't match")
+			return false
+	
+	return true
+
+func test_line_col_idx() -> bool:
+	var data = [ # Search char is X
+		{
+			"text": "abXc",
+			"lc": [0, 2], # line, column
+		},
+		{
+			"text": "qwertyuiopX",
+			"lc": [0, 10]
+		},
+		{
+			"text": GDTUtils.join([
+				"ab",
+				"cde",
+				".",
+				"fghjk",
+				"lXmnop",
+				"...."
+			], "\n"),
+			"lc": [4, 1],
+		},
+		{
+			"text": GDTUtils.join([
+				"X",
+				"agagagagag",
+				"fjrifjrf"
+			]),
+			"lc": [0, 0]
+		}
+	]
+	
+	for i in data:
+		var txt: String = i["text"]
+		var txt_debug = txt.substr(0, 5)
+		var expected_lc = i["lc"]
+		var expected_line = expected_lc[0]
+		var expected_col = expected_lc[1]
+		var expected_idx = txt.find("X")
+		
+		if expected_idx == -1:
+			printerr("Text %s doesn't contain X char" % txt)
+			return false
+		
+		var idx = GDTUtils.line_column_to_index(txt, expected_line, expected_col)
+		
+		if idx != expected_idx:
+			printerr(
+				"line_column_to_index() failed for text '%s...' %s != %s. Fragment at that index is: '%s'" % 
+				[ txt_debug, idx, expected_idx, txt.substr(idx, 2)]
+			)
+			return false
+	
+		var lc_res = GDTUtils.index_to_line_column(txt, idx)
+		
+		if not lc_res:
+			printerr("index_to_line_column() failed. Got empty array")
+			return false
+		
+		var line = lc_res[0]
+		var col = lc_res[1]
+		
+		if line == -1:
+			printerr("index_to_line_column() failed for text '%s...'" % [txt_debug])
+			return false
+		
+		if line != expected_line or col != expected_col:
+			printerr(
+				"index_to_line_column() failed for text '%s...'. lc %s != %s" % 
+				[txt_debug, lc_res, expected_lc]
+			)
+			
+			return false
+	
+	return true
+
+func test_line_diff_modify() -> bool:
+	var a = """
+		Hello there,
+		my fred
+		I see you've travelled so far
+	""".remove_chars("\r")
+
+	var b = """
+		Hello there
+		my fred
+		I see you've travelled so far.
+	""".remove_chars("\r")
+	
+	var diff = GDTScriptSync.get_line_diff(a, b)
+	
+	if diff.size() != 3:
+		printerr("Size mismatch. %s != %s: %s" % [diff.size(), 3, diff])
+		return false
+	
+	var applied = GDTScriptSync.apply_line_diff(a, diff)
+	
+	if applied != b:
+		printerr("Result text is wrong: %s" % applied)
+		return false
+	
+	return true
+
+func test_line_diff_modify_remove() -> bool:
+	var a = """
+		Hello there
+		my fred
+		hi
+	""".remove_chars("\r")
+
+	var b = """
+		Hello there,
+		my fred
+	""".remove_chars("\r")
+	
+	var diff = GDTScriptSync.get_line_diff(a, b)
+	
+	if diff.size() != 3:
+		printerr("Size mismatch. %s != %s: %s" % [diff.size(), 3, diff])
+		return false
+	
+	var applied = GDTScriptSync.apply_line_diff(a, diff)
+	
+	if applied != b:
+		printerr("Result text is wrong: %s" % applied)
+		return false
+	
+	return true
+
+func test_line_diff_modify_add() -> bool:
+	var a = """
+		Hello
+	""".remove_chars("\r")
+	
+	var b = """
+		Hello
+		everybody
+		my name
+		is
+		welcome.
+	""".remove_chars("\r")
+	
+	var diff = GDTScriptSync.get_line_diff(a, b)
+	
+	if diff.size() != 6:
+		printerr(
+			"Size mismatch. %s != %s: %s" % 
+			[diff.size(), 6, JSON.stringify(diff, "  ")]
+		)
+		return false
+	
+	var applied = GDTScriptSync.apply_line_diff(a, diff)
+	
+	if applied != b:
+		printerr("Result text is wrong: %s" % applied)
+		return false
+	
+	return true
+
+
+static func _dummy_function(data = ""):
+	return data

@@ -4,7 +4,9 @@ class_name GDTServer
 
 signal hosting_started
 
-const JOIN_DELAY: float = 1
+const JOIN_DELAY: float = 1.0
+const APPROVE_TIMEOUT: float = 30.0
+
 const LOCALHOST := [
 	"0:0:0:0:0:0:0:1", 
 	"127.0.0.1", 
@@ -13,24 +15,52 @@ const LOCALHOST := [
 ]
 
 var server_peer = ENetMultiplayerPeer.new()
+
 var ip_join_times = {}
+var last_alive_ping: float = 0.0
 
 func _ready() -> void:
-	multiplayer.peer_connected.connect(_connected)
-	multiplayer.peer_disconnected.connect(_disconnected)
+	multiplayer.peer_connected.connect(_peer_connected)
+	multiplayer.peer_disconnected.connect(_peer_disconnected)
 	report_ready()
 
-func _connected(id: int) -> void:
+func _process(_delta: float) -> void:
+	if not main: return
+	if not is_active(): return
+	
+	var now = Time.get_unix_time_from_system()
+	
+	if (now - last_alive_ping) > GDTDual.PING_INTERVAL:
+		last_alive_ping = now
+		main.client._s2c_connection_alive.rpc()
+	
+	for user: GDTUser in main.dual.users:
+		if user.id == 1: continue
+		
+		if not user.was_ever_authenticated() and now > user.joined_at + APPROVE_TIMEOUT:
+			user.reject(GDTUser.DisconnectReason.APPROVE_TIMEOUT)
+			continue
+			
+		if (now - user.last_ping) > GDTDual.TIMEOUT:
+			user.kick(GDTUser.DisconnectReason.TIMEOUT)
+			continue
+
+func _peer_connected(id: int) -> void:
 	if not multiplayer.is_server(): 
 		return
 
 	var now = Time.get_unix_time_from_system()
 	var peer = server_peer.get_peer(id)
 	var user = GDTUser.new(id, peer, main)
-	var ip = peer.get_remote_address()
-
+	var ip = user.get_address()
+	
 	print("New connection from %s ID: %d" % [peer.get_remote_address(), id])
-
+	
+	if get_users_with_address(ip) and not main.get_settings().get_setting("server/allow_multiple_users_from_same_address"):
+		user.kick(GDTUser.DisconnectReason.ADDRESS_IN_USE)
+		print("Address already used, refusing connection")
+		return
+	
 	if ip in ip_join_times:
 		var last_join = ip_join_times[ip]
 		prints(last_join, now, last_join + JOIN_DELAY, JOIN_DELAY)
@@ -43,11 +73,13 @@ func _connected(id: int) -> void:
 			return
 		
 	ip_join_times[ip] = now
-
+	
 	# The user needs to be added early
-	main.dual.users.append(user) 
-
-func _disconnected(id: int) -> void:
+	main.dual.users.append(user)
+	
+	main.client._s2c_connection_ack.rpc_id(id)
+ 
+func _peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server(): return
 
 	var user = main.dual.get_user_by_id(id)
@@ -60,13 +92,25 @@ func _disconnected(id: int) -> void:
 	
 	var user_dict = user.to_dict()
 
-	auth_rpc(main.client.user_disconnected, [user_dict])
+	auth_rpc(main.client._s2c_user_disconnected, [user_dict])
 	main.dual._user_disconnected(user)
+
+func _user_authenticated(user: GDTUser) -> void:
+	if not user:
+		GDTUtils.printerr_stack("User is null")
+		return
+	
+	var user_dict = user.to_dict()
+	var server_data = GDTServerAuthResponse.create(main)
+	
+	main.client._s2c_auth_successful.rpc_id(user.id, server_data.to_dict())
+	main.server.auth_rpc(main.client._s2c_user_connected, [user_dict], [user.id])
+	main.dual._user_connected(user)
 
 func create_server_user() -> GDTUser:
 	var user = GDTUser.new(1, null)
-
-	user.name = GDTSettings.get_setting("username")
+	
+	user.name = main.settings.get_setting("username")
 	user.type = GDTUser.Type.HOST
 	user.main = main
 	user.id = 1
@@ -74,6 +118,20 @@ func create_server_user() -> GDTUser:
 	user.auth()
 
 	return user
+
+func get_users_with_address(ip: String) -> Array:
+	if ip.contains("<"):
+		return []
+	
+	var res = []
+	
+	ip = GDTUser.normalize_address(ip)
+	
+	for i: GDTUser in main.dual.users:
+		if i.get_address() == ip:
+			res.append(i)
+	
+	return res
 
 func get_authenticated_users(include_server := true) -> Array[GDTUser]:
 	var res: Array[GDTUser] = []
@@ -115,7 +173,7 @@ func start_hosting(port: int, max_clients := 10) -> int:
 
 func validate_c2s() -> bool:
 	if not is_active():
-		GDTUtils.printerr_traceback("Attempt to call client-to-server RPC when server isn't active")
+		GDTUtils.printerr_stack("Attempt to call client-to-server RPC when server isn't active")
 		return false
 	
 	return true
@@ -136,6 +194,7 @@ func caller_has_permission(permission: GodotTogether.Permission) -> bool:
 
 func _post_start() -> void:
 	main.file_sync.resume()
+	main.session_start()
 	
 	await get_tree().process_frame
 
@@ -168,63 +227,81 @@ func _c2s_chat_request(text: String) -> void:
 	if not GDTChat.validate_message(text): return
 	
 	broadcast_chat_user_message(id, text)
-	main.chat.add_user_message(text, user)
+	main.get_chat().add_user_message(text, user)
 
 func broadcast_chat_user_message(user_id: int, text: String) -> void:
 	auth_rpc(main.client._s2c_receive_chat_message, [text, user_id])
 
 @rpc("any_peer", "call_remote", "reliable")
-func receive_join_data(data_dict: Dictionary) -> void:
+func _c2s_receive_join_data(data_dict: Dictionary) -> void:
 	var id = multiplayer.get_remote_sender_id()
 	var user = main.dual.get_user_by_id(id)
-
+	
+	if not user:
+		GDTUtils.printerr_stack("Got user data from id %s but the user doesn't exist" % id) 
+		return
+	
+	if user.authenticated:
+		GDTUtils.printerr_stack("Got join data, but %s is already authenticated" % id)
+		return
+	
+	user.got_ping()
+	
 	var data = GDTJoinData.from_dict(data_dict)
-	var server_password = GDTSettings.get_setting("server/password")
+	
+	if not data:
+		GDTUtils.printerr_stack("Invalid join data from %s" % id)
+		user.kick(GDTUser.DisconnectReason.INVALID)
+		return
+	
+	var server_password = main.get_settings().get_setting("server/password")
+	var rpc_checksum = main.get_global_rpc_checksum()
 	
 	if data.password != server_password:
 		print("Invalid password for user %d" % id)
 		user.kick(GDTUser.DisconnectReason.PASSWORD_INVALID)
 		return
 
+	if data.protocol_version != GodotTogether.PROTOCOL_VERSION:
+		print("protocol version mismatch %s != %s" % [GodotTogether.PROTOCOL_VERSION, data.protocol_version])
+	
+	if data.protocol_version < GodotTogether.PROTOCOL_VERSION:
+		user.kick(GDTUser.DisconnectReason.CLIENT_OUTDATED)
+		return
+	
+	if data.protocol_version > GodotTogether.PROTOCOL_VERSION:
+		user.kick(GDTUser.DisconnectReason.SERVER_OUTDATED)
+		return
+	
+	if rpc_checksum != data.rpc_checksum:
+		printerr("RPC checksum mismatch. %s != %s" % [data.rpc_checksum, rpc_checksum])
+		user.kick(GDTUser.DisconnectReason.RPC_CHECKSUM_MISMATCH)
+		return
+	
 	user.name = data.username
 	
-	if GDTSettings.get_setting("server/require_approval"):
+	if main.get_settings().get_setting("server/require_approval"):
 		user.pending = true
+		main.dual._user_pending(user)
+		
 		var ip = user.get_address()
 		main.toaster.push_toast("User %s (%s) wants to join. Check Pending Users tab." % [user.name, ip])
 		return
 	
 	user.auth()
 
-@rpc("any_peer", "call_remote", "reliable")
-func project_files_request(hashes: Dictionary) -> void:
-	var id = multiplayer.get_remote_sender_id()
+@rpc("any_peer", "unreliable", "call_remote", GDTDual.NetChannel.MISC)
+func _c2s_connection_alive() -> void:
+	if not validate_c2s(): return
 	
-	var local_hashes = GDTFiles.get_file_tree_hashes()
-
-	var files_to_send = []
-
-	for path in local_hashes.keys():
-		var local_hash = local_hashes[path]
-		
-		if not hashes.has(path) or local_hash != hashes[path]:			
-			if FileAccess.file_exists(path):
-				files_to_send.append(path)
-
-	main.client.begin_project_files_download.rpc_id(id, files_to_send.size())
-
-	for path in files_to_send:
-		var buf = FileAccess.get_file_as_bytes(path)
-		if not buf: continue
-		
-		print("Sending " + path)
-		main.client.receive_file.rpc_id(id, path, buf)
-
-	#main.client.project_files_downloaded.rpc_id(id)
+	var user = get_calling_user()
+	if not user: return
+	
+	user.got_ping()
 
 @rpc("any_peer", "call_remote", "reliable")
 func broadcast_restart():
-	if not GDTSettings.get_setting("dev/restart_broadcast"):
+	if not main.get_settings().get_setting("dev/restart_broadcast"):
 		return
 
 	for user in main.dual.users:
@@ -240,7 +317,11 @@ func auth_rpc(fn: Callable, args: Array, exclude_ids: Array[int] = []) -> void:
 			fn.rpc_id.callv([i] + args)
 
 func is_active() -> bool:
-	return server_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	return (
+		main and
+		multiplayer.multiplayer_peer == server_peer and
+		server_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
 
 static func is_local(ip: String) -> bool:
 	if ip in LOCALHOST: return true

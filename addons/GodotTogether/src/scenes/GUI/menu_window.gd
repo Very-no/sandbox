@@ -19,26 +19,26 @@ func _ready() -> void:
 		$about/main/scroll/vbox/version.text = "Version: %s" % version
 
 	if gui.visuals_available():
-		var settings_json = GDTSettings.get_settings_json()
-		var error_gui = get_settings_error_gui()
-		var settings_gui = get_settings_gui()
+		var settings = main.get_settings()
+		var error_gui: GDTSettingsErrorGUI = get_settings_error_gui()
+		var settings_gui: GDTSettingsGUI = get_settings_gui()
 		var menu = get_menu()
 		
 		get_error_gui().visible = false
 		settings_gui.visible = false
-
-		if not GDTSettings.settings_exist() or (settings_json and settings_json.get_error_line() == 0):
+		
+		if not GDTSettings.settings_exist() or (not settings.has_error()):
 			error_gui.visible = false
 			
-			var seen_disclaimer = GDTSettings.get_setting("seen/disclaimer")
+			var seen_disclaimer = settings.get_setting("seen/disclaimer")
 			menu.visible = seen_disclaimer
 			get_disclaimer().visible = not seen_disclaimer
 			
-			settings_gui.gui = gui
+			settings_gui.gui = gui as GodotTogetherGUI
 		else:
 			menu.visible = false
 			error_gui.gui = gui
-			error_gui.set_json(settings_json)
+			error_gui.update()
 			error_gui.visible = true
 
 func checked_reflow() -> void:
@@ -61,7 +61,7 @@ func hide_all_guis() -> void:
 		if i is Control:
 			i.visible = false
 
-func set_error_of_death(title: String, description: String) -> void:
+func set_error_of_death(error_title: String, error_description: String) -> void:
 	triggered_reflows = 0
 	
 	if not is_node_ready():
@@ -74,8 +74,8 @@ func set_error_of_death(title: String, description: String) -> void:
 	hide_all_guis()
 	
 	$error.show()
-	$error/header.text = title
-	$error/description.text = description
+	$error/header.text = error_title
+	$error/description.text = error_description
 
 func get_settings_gui() -> GDTSettingsGUI:
 	return $settings
@@ -94,3 +94,9 @@ func get_error_gui() -> Control:
 
 func _on_btn_restart_pressed() -> void:
 	main.restart()
+
+func _on_btn_restart_godot_pressed() -> void:
+	EditorInterface.restart_editor()
+
+func _on_settings_settings_changed() -> void:
+	$main/topBar/devMenu.visible = main.get_settings().get_setting("dev/menu_button")

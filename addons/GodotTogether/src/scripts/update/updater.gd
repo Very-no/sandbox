@@ -67,23 +67,23 @@ func sign_hash(private_key_text: String, hash_text: String) -> PackedByteArray:
 		printerr("Unable to load private key. Code: %s"  % err)
 		return []
 	
-	var hash = hash_text.hex_decode()
+	var hash_buf = hash_text.hex_decode()
 	
-	if hash.is_empty():
+	if hash_buf.is_empty():
 		printerr("Unable to decode hash")
 		return []
 	
-	var buf = crypto.sign(HashingContext.HASH_SHA256, hash, key)
+	var buf = crypto.sign(HashingContext.HASH_SHA256, hash_buf, key)
 	
 	return buf
 
 func sign_data(private_key_text: String, data: PackedByteArray) -> PackedByteArray:
-	var hash = GDTUtils.sha256_of_buffer(data)
+	var data_hash = GDTUtils.sha256_of_buffer(data)
 	
-	return sign_hash(private_key_text, hash)
+	return sign_hash(private_key_text, data_hash)
 
-func verify_hash(hash: String, signature_buf: PackedByteArray) -> bool:
-	var hash_buf = hash.hex_decode()
+func verify_hash(hash_str: String, signature_buf: PackedByteArray) -> bool:
+	var hash_buf = hash_str.hex_decode()
 	var key = get_key()
 	
 	if not key:
@@ -95,7 +95,7 @@ func verify_data(data: PackedByteArray, signature_buf: PackedByteArray) -> bool:
 	return verify_hash(GDTUtils.sha256_of_buffer(data), signature_buf)
 
 func check_cached() -> GDTUpdateCheckResult:
-	var cached = GDTUpdateCheckResult.get_from_settings()
+	var cached = main.get_settings().get_update_cache()
 	
 	if not cached:
 		latest_result = GDTUpdateCheckResult.status_latest()
@@ -112,6 +112,17 @@ func check_cached() -> GDTUpdateCheckResult:
 	return cached
 
 func conditional_check() -> GDTUpdateCheckResult:
+	if not main: return
+	
+	var settings = main.get_settings()
+	if not settings: return
+	
+	if settings.has_error():
+		return
+	
+	if not settings.get_setting("update/auto_check_enabled"):
+		return
+	
 	if is_time_to_check():
 		await check()
 		
@@ -134,8 +145,10 @@ func get_current_version() -> String:
 	return main.get_plugin_version()
 
 func is_time_to_check() -> bool:
-	var last_check = GDTSettings.get_setting(LAST_CHECK_SETTING_PATH)
-	var interval = GDTSettings.get_setting("update/check_interval_hours") * 60 * 60
+	var settings = main.get_settings()
+	
+	var last_check = settings.get_setting(LAST_CHECK_SETTING_PATH)
+	var interval = settings.get_setting("update/check_interval_hours") * 60 * 60
 	var now = Time.get_unix_time_from_system()
 	
 	return now > last_check + interval
@@ -196,7 +209,7 @@ func check() -> GDTUpdateCheckResult:
 	if not res or res.type == GDTUpdateCheckResult.ResultType.RunningLatest:
 		print("[GodotTogether] No updates available")
 	
-	latest_result.save_to_settings()
+	main.get_settings().store_update_cache(latest_result)
 	
 	return res
 
@@ -206,7 +219,11 @@ func _check_from_api() -> GDTUpdateCheckResult:
 		return
 	
 	print("[GodotTogether] Checking for updates...")
-	GDTSettings.set_setting(LAST_CHECK_SETTING_PATH, Time.get_unix_time_from_system())
+	
+	main.get_settings().set_setting(
+		LAST_CHECK_SETTING_PATH, 
+		Time.get_unix_time_from_system()
+	)
 	
 	http.timeout = API_TIMEOUT
 	http.download_file = ""
@@ -440,13 +457,13 @@ func verify_update(update: GDTUpdateCheckResult) -> bool:
 		gui.alert("Corrupted signature. Cannot verify the authenticity of the release. Try again or report this.")
 		return false
 	
-	var hash = FileAccess.get_sha256(ZIP_PATH)
+	var zip_hash = FileAccess.get_sha256(ZIP_PATH)
 	
-	if not hash:
+	if not zip_hash:
 		gui.alert("Unable to get hash of update file to verify it.")
 		return false
 	
-	if not verify_hash(hash, update.get_signature(0)):
+	if not verify_hash(zip_hash, update.get_signature(0)):
 		gui.alert(GDTUtils.join([
 			"Downloaded file does not match the signature.",
 			"This means the update is corrupted or an authorized person uploaded file.",
@@ -461,7 +478,7 @@ func verify_update(update: GDTUpdateCheckResult) -> bool:
 	return true
 
 func apply_update() -> void:
-	GDTUpdateCheckResult.clear_cache()
+	main.get_settings().clear_update_cache()
 	
 	var installer = GDTUpdateInstaller.new()
 	var zip_err = installer.open_zip(ZIP_PATH)
@@ -475,7 +492,11 @@ func apply_update() -> void:
 	var valid_err = installer.validate()
 	
 	if not valid_err.is_empty():
-		gui.alert(valid_err + "\nPlease report this.", "Update file is invalid")
+		gui.alert(GDTUtils.join([
+			"The update file is invalid or corrupted:",
+			valid_err,
+			"Please report this.",
+		]), "Update file is invalid")
 		installer.queue_free()
 		return
 	

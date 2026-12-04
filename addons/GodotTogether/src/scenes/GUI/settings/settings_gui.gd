@@ -2,6 +2,10 @@
 extends PopupPanel
 class_name GDTSettingsGUI
 
+signal settings_changed
+
+const WARNING_IMG = preload("../../../img/warning.svg")
+
 @onready var vbox = $main/scroll/vbox
 @onready var update_check_btn = $main/scroll/vbox/updateCheckTimeHbox/btnCheckUpdateNow
 @onready var sandwich_title: Label = $main/scroll/vbox/sandwichTitle
@@ -20,11 +24,16 @@ func _ready() -> void:
 		if i.has_meta("setting"):
 			register_control(i)
 	
-	$main/scroll/vbox/updateSigning.main = gui.main
 	$main/scroll/vbox/devActions/btnRunTests.pressed.connect(gui.main.tests.run_tests)
+	$main/scroll/vbox/devActions/btnDevMenu.pressed.connect(gui.open_dev_menu)
+	
 	hide()
 	
 	sandwich_title.hide()
+	_settings_changed()
+
+func _settings_changed() -> void:
+	settings_changed.emit()
 
 func register_control(node: Control) -> void:
 	var path = node.get_meta("setting")
@@ -32,10 +41,55 @@ func register_control(node: Control) -> void:
 	
 	var format = ""
 	
+	if node.has_meta("warn_when"):
+		setup_control_with_warning(node)
+	
 	if node.has_meta("format"):
 		format = node.get_meta("format")
 	
-	GDTSettings.make_setting_control(node, path, format)
+	if node.has_meta("disabled_by_node"):
+		var disabler = node.get_node(node.get_meta("disabled_by_node"))
+		setup_control_with_node_disabler(node, disabler)
+	
+	if node.has_meta("enabled_by_node"):
+		var enabler = node.get_node(node.get_meta("enabled_by_node"))
+		setup_control_with_node_disabler(node, enabler, true)
+	
+	gui.main.get_settings().make_setting_control(node, path, format, _settings_changed)
+
+func setup_control_with_warning(node: Control) -> void:
+	if not node is Button:
+		printerr("Not not supported for warn_when: %s" % node)
+		return
+	
+	var warn_state = node.get_meta("warn_when")
+	
+	var update = func():
+		if warn_state == node.button_pressed:
+			node.icon = WARNING_IMG
+		else:
+			node.icon = null
+	
+	node.pressed.connect(update)
+	update.call_deferred()
+
+func setup_control_with_node_disabler(node: Control, disabler: Control, reverse = false) -> void:
+	if not disabler:
+		printerr("Disabler is null for node %s" % node)
+		return
+	
+	if not disabler is Button:
+		printerr("%s must be a button to work as a disabler for %s" % [disabler, node])
+		return
+	
+	var update = func():
+		if reverse:
+			GDTUtils.set_control_disabled(node, not disabler.button_pressed)
+		else:
+			GDTUtils.set_control_disabled(node, disabler.button_pressed)
+	
+	disabler.pressed.connect(update)
+	update.call()
 
 func _on_reset_pressed() -> void:
 	if not gui: return
@@ -46,7 +100,7 @@ func _on_reset_pressed() -> void:
 		"",
 		"The plugin will restart."
 	], "\n")):
-		GDTSettings.create_settings()
+		gui.main.get_settings().reset_settings()
 		gui.get_menu_window().hide()  # For some reason it resets to the default state and doesn't hide after a reset
 		
 		if gui.main:
@@ -92,6 +146,8 @@ func _on_btn_check_update_now_pressed() -> void:
 	if await gui.confirm("New version available: '%s'! Update now?" % res.version):
 		gui.main.updater.begin_update(res)
 
+func _on_btn_reload_pressed() -> void:
+	gui.main.get_settings().load_settings()
 
 func _on_sandwich_btn_pressed() -> void:
 	sandwich_title.show()

@@ -36,16 +36,25 @@ static func is_path_safe(path: String) -> bool:
 	
 	if local_path.begins_with("res://addons/"):
 		return false
+		
+	if local_path.contains("__pycache__"):
+		return false
+	
+	if local_path.contains("site-packages") and local_path.contains("venv"):
+		return false
+	
+	if local_path.get_extension() == ".exe":
+		return false
 	
 	return true
 
 static func validate_existing_file_path(path: String) -> bool:
 	if not is_path_safe(path):
-		printerr("Unsafe file path: %s" % path)
+		GDTUtils.printerr_stack("Unsafe file path: %s" % path)
 		return false
 	
 	if not FileAccess.file_exists(path):
-		printerr("File doesn't exist: %s" % path)
+		GDTUtils.printerr_stack("File doesn't exist: %s" % path)
 		return false
 	
 	return true

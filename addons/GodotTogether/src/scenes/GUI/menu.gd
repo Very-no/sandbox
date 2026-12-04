@@ -12,17 +12,23 @@ var gui: GodotTogetherGUI
 @onready var session_init_cover = $sessionInit/cover
 @onready var session_cancel = $sessionInit/cover/vbox/btnCancel
 
-@onready var join_password = $sessionInit/start/join/password
+@onready var join_ip_input = $sessionInit/start/join/address/ip
+@onready var join_port_input =  $sessionInit/start/join/address/port
+@onready var join_password_input = $sessionInit/start/join/password
 
 @onready var users: GDTUserList = $session/tabs/Users
 @onready var server_settings_tab = $"session/tabs/Server settings"
 
 @onready var host_settings = $sessionInit/start/host/settings
 
+var cover_timeout: float = -1
+
 func _ready() -> void:
 	await get_tree().process_frame
 	
 	if main:
+		$sessionInit/pumpkin.visible = main.extras and main.extras.is_halloween()
+		
 		main_menu()
 		
 		main.updater.update_detected.connect(_update_available, CONNECT_ONE_SHOT)
@@ -35,8 +41,35 @@ func _ready() -> void:
 	if visuals_available():
 		set_session_init_cover()
 		check_engine_version()
-		username_input.text = GDTSettings.get_setting("username")
+		
 		update_btn.visible = false
+		
+		var settings = main.get_settings()
+		settings.settings_changed.connect(_settings_changed)
+		
+		settings.make_setting_control(username_input, "username")
+		settings.make_setting_control(join_ip_input, "last_connection/ip")
+		settings.make_setting_control(join_port_input, "last_connection/port")
+
+		_settings_changed()
+
+func _process(_delta: float) -> void:
+	if not visuals_available():
+		return
+	
+	var timer_label = session_init_cover.get_node("vbox/timer")
+	
+	if cover_timeout != -1:
+		var time = Time.get_unix_time_from_system()
+		var time_diff = max(cover_timeout - time, 0)
+		
+		timer_label.text = str(int(time_diff))
+		timer_label.visible = true
+	else:
+		timer_label.visible = false
+
+func _settings_changed() -> void:
+	$topBar/devMenu.visible = main.get_settings().get_setting("dev/menu_button")
 
 func _update_available(update: GDTUpdateCheckResult) -> void:
 	update_btn.text = "Update to v.%s" % update.version
@@ -54,9 +87,6 @@ func _host() -> void:
 		
 		set_session_init_cover("Starting server...")
 		session_cancel.visible = false
-		
-		#GDTSettings.set_setting("server/password", host_password.text)
-		#GDTSettings.set_setting("server/require_approval", $sessionInit/start/host/approveUsers.button_pressed)
 		
 		await RenderingServer.frame_post_draw
 		
@@ -79,54 +109,99 @@ func _host() -> void:
 	
 	$session/top/status.text = "You are hosting"
 	$session/top/end.text = "Stop server"
+	$session/top/end.tooltip_text = "Stop hosting, ending the session for everyone"
+	
 
 func _join() -> void:
-	if main.client:
-		main.client.current_join_data.username = username_input.text
-		main.client.current_join_data.password = join_password.text
-		
-		var ip = $sessionInit/start/join/address/ip.text
-		var port = $sessionInit/start/join/address/port.value
-		
-		session_cancel.visible = true
+	var ip: String = join_ip_input.text
+	var port: int = join_port_input.value
+	
+	if not ip.strip_edges():
+		gui.alert("Enter a valid IP address or domain.", "Invalid address")
+		return
+	
+	main.client.current_join_data.username = username_input.text
+	main.client.current_join_data.password = join_password_input.text
+	
+	session_cancel.visible = true
 
-		set_session_init_cover("Connecting...")
+	set_session_init_cover("Trying to connect...")
+	set_session_init_timeout(main.client.get_timeout_seconds())
+	
+	var err = main.client.join_server(ip, port, main.client.current_join_data)
+	
+	if err != OK:
+		set_session_init_cover()
+		gui.alert(
+			GDTUtils.join([
+				"Unable to begin connection.",
+				"Make sure the IP and port is valid.",
+				"Error code: %s" % error_string(err),
+			], "\n"),
+			"Failed to start client"
+		)
+
+		return
 		
-		var err = main.client.join(ip, port, main.client.current_join_data)
-		
-		if err:
+	if not await main.client.connecting_finished:
+		if main.client.connection_cancelled:
 			set_session_init_cover()
-			gui.alert(
-				"Error: %s. \nMake sure the IP and port is valid. \nSee output for more details" % error_string(err),
-				"Failed to start client"
-			)
-
 			return
 		
-		if not await main.client.connecting_finished:
-			if main.client.connection_cancelled:
-				set_session_init_cover()
-				return
+		set_session_init_cover()
+		gui.alert(
+			GDTUtils.join([
+				"Connection to %s:%s timed out." % [ip, port],
+				"Make sure that:",
+				"- You entered the right IP and port",
+				"- Both you and host are in the same local or tunnelled network",
+				"- Your firewall settings aren't blocking the used port",
+				"- Godot can access the internet, or your network",
+				"",
+				"If you're using a tunnel (like Tailscale or ZeroTier):",
+				"- Make sure you entered the IP supplied by the tunnel network, not your machine",
+				"- Both you and the host are authorized to access the network",
+				"- You didn't exceed your pricing tier limits",
+				"",
+				"You can verify connectivity between you and the host by running:",
+				"	ping enter.their.ip.address.here",
+				"in your terminal (cmd on Windows)."
+			], "\n"),
+			"Failed to connect"
+		)
 
-
-			set_session_init_cover()
-			gui.alert(
-				"Connection to %s:%s timed out. \nMake sure the IP and port is valid and the host's server \nis running and configured properly." % [ip, port],
-				"Failed to connect"
-			)
-
-			return
-
+		return
+	
+	set_session_init_cover("Connected, waiting for server reply...")
+	set_session_init_timeout(GDTServer.APPROVE_TIMEOUT)
+	
+	await main.client.connection_acknowledged
+	
 	set_session_init_cover("Waiting for host's approval...")
+	set_session_init_timeout(GDTServer.APPROVE_TIMEOUT)
 	
 	await main.client.auth_succeed
-
-	set_session_init_cover("Starting project download...")
-
-	while main.client.target_file_count != 0:
-		set_session_init_cover("Downloading files %s/%s" % [main.client.downloaded_file_count, main.client.target_file_count])
-		await main.client.file_received
-
+	
+	if not main.client.is_active():
+		return
+	
+	while not main.client.is_fully_synced and main.client.is_active():
+		if main.file_sync.last_received_file:
+			set_session_init_cover(
+				"%s (%s / %s)" % [
+					main.file_sync.last_received_file,
+					String.humanize_size(main.file_sync.total_received_bytes),
+					String.humanize_size(main.client.server_data.get_project_download_size())
+				]
+			)
+		else:
+			set_session_init_cover("Starting project download...")
+		
+		await get_tree().process_frame
+	
+	if not main.client.is_active():
+		return
+	
 	_joined()
 
 func _joined() -> void:
@@ -134,6 +209,7 @@ func _joined() -> void:
 	
 	$session/top/status.text = "Connected"
 	$session/top/end.text = "Disconnect"
+	$session/top/end.tooltip_text = "Leave the session."
 
 func set_session_init_cover(text: String = "") -> void:
 	if text == "":
@@ -141,7 +217,13 @@ func set_session_init_cover(text: String = "") -> void:
 		return
 	
 	session_init_cover.get_node("vbox/title").text = text
+	session_init_cover.get_node("vbox/timer").text = ""
+	cover_timeout = -1
+	
 	session_init_cover.show()
+
+func set_session_init_timeout(seconds: float) -> void:
+	cover_timeout = Time.get_unix_time_from_system() + seconds
 
 func end_session() -> void:
 	if main and main.is_session_active():
@@ -163,6 +245,7 @@ func main_menu() -> void:
 	$sessionInit/start/join.hide()
 	$session.hide()
 	
+	set_session_init_cover()
 	host_settings.load_settings()
 
 func session_start_menu(tab: String = "") -> void:
@@ -196,7 +279,7 @@ func check_engine_version() -> void:
 	
 	if info["status"] != "stable":
 		version_warning.visible = true
-		version_warning.text = "Plugin only supported on Godot stable"
+		version_warning.text = "Only supported on Godot stable"
 		return
 	
 	if (
@@ -205,14 +288,10 @@ func check_engine_version() -> void:
 		info["patch"] != supported_info[2]
 	):
 		version_warning.visible = true
-		version_warning.text = "Plugin only supported on Godot %s.%s.%s" % [supported_info[0], supported_info[1], supported_info[2]]
+		version_warning.text = "Only supported on Godot %s.%s.%s" % [supported_info[0], supported_info[1], supported_info[2]]
 		return
 	
 	version_warning.visible = false
-
-func _on_username_text_changed(text: String) -> void:
-	if visuals_available():
-		GDTSettings.set_setting("username", text)
 
 func _on_btn_cancel_pressed() -> void:
 	if main:
@@ -228,4 +307,4 @@ func _on_restart_pressed() -> void:
 
 func _on_update_timeout() -> void:
 	if visuals_available():
-		$session/top/restart.visible = GDTSettings.get_setting("dev/restart_broadcast")
+		$session/top/restart.visible = main.get_settings().get_setting("dev/restart_broadcast")

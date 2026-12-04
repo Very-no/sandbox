@@ -87,10 +87,10 @@ func validate() -> String:
 	var root = get_zip_root()
 	
 	if files.is_empty():
-		return "Archive is empty"
+		return "Archive is empty."
 	
 	if not root + "plugin.cfg" in files:
-		return "Missing plugin manifest"
+		return "Plugin manifest 'plugin.cfg' not found under %s." % root
 	
 	return ""
 
@@ -133,13 +133,11 @@ static func get_root_of_paths(paths: Array) -> String:
 	if paths.is_empty():
 		return ""
 	
-	var first_root = paths[0].split("/")[0] + "/"
-	
 	for file_path: String in paths:
-		if not file_path.begins_with(first_root):
-			return ""
+		if file_path.get_file() == "plugin.cfg":
+			return file_path.replace("plugin.cfg", "")
 	
-	return first_root
+	return ""
 
 static func ensure_dir_exists(path: String) -> int:
 	var dir = path.get_base_dir()

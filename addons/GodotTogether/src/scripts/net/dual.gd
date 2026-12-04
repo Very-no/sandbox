@@ -4,7 +4,26 @@ class_name GDTDual
 
 signal user_connected(user: GDTUser)
 signal user_disconnected(user: GDTUser)
+
+signal user_pending(user: GDTUser)
+signal user_rejected(user: GDTUser)
+
 signal users_listed(users: Array[GDTUser])
+
+signal user_script_changed(user: GDTUser, path: String)
+signal user_script_position_changed(user: GDTUser)
+signal user_scene_changed(user: GDTUser, path: String)
+
+enum NetChannel {
+	MAIN,
+	FILES,
+	SCRIPTS,
+	USER_STATE,
+	MISC
+}
+
+const TIMEOUT: float = 30.0
+const PING_INTERVAL: float = 2.0
 
 var camera: Camera3D
 var users: Array[GDTUser]
@@ -39,12 +58,28 @@ func _ready() -> void:
 	update_timer.start()
 	
 	broadcast_timer.timeout.connect(broadcast_avatars)
+	broadcast_timer.timeout.connect(broadcast_selection)
 	broadcast_timer.wait_time = 1
 	broadcast_timer.one_shot = false
 	add_child(broadcast_timer)
 	broadcast_timer.start()
 	
+	EditorInterface.get_selection().selection_changed.connect(broadcast_selection)
+	get_tree().multiplayer_poll = false
+	
 	report_ready()
+	
+	await get_tree().process_frame
+	
+	main.gui.script_editor_mgr.script_position_changed.connect(broadcast_selection)
+
+func _process(_delta: float) -> void:
+	for i in 128:
+		multiplayer.poll()
+
+func _physics_process(_delta: float) -> void:
+	for i in 128:
+		multiplayer.poll()
 
 func _update() -> void:
 	if not main: return
@@ -56,7 +91,7 @@ func _update() -> void:
 	
 	var mouse_pos = viewport_2d.get_mouse_position()
 	
-	if mouse_pos != prev_mouse_pos:
+	if mouse_pos != prev_mouse_pos and main.gui.is_2d_scene_editor_open():
 		prev_mouse_pos = mouse_pos
 		update_2d_avatar.rpc(mouse_pos)
 	
@@ -82,13 +117,19 @@ func _update() -> void:
 		prev_3d_rot = camera.rotation
 		update_3d_avatar.rpc(camera.position, camera.rotation)
 
-func _peer_connected(id: int) -> void:
+func _peer_connected(_id: int) -> void:
 	pass
 	
 func _peer_disconnected(id: int) -> void:
 	print("Peer %s disconnected" % id)
 
 	remove_avatars_of_user(id)
+
+func _user_pending(user: GDTUser) -> void:
+	user_pending.emit(user)
+
+func _user_rejected(user: GDTUser) -> void:
+	user_rejected.emit(user)
 
 func _user_connected(user: GDTUser) -> void:
 	if not user in users:
@@ -97,24 +138,94 @@ func _user_connected(user: GDTUser) -> void:
 	user_connected.emit(user)
 	broadcast_avatars()
 	
+	create_avatar_2d(user)
+	create_avatar_3d(user)
+	main.script_sync.create_user_caret(user)
+	
 	if should_notify_user_connection():
 		var ip = user.get_address()
 		main.toaster.push_toast("User %s (%s) joined" % [user.name, ip])
 
 func _user_disconnected(user: GDTUser) -> void:
+	user.current_scene = ""
+	user.current_script = ""
+	
 	users.erase(user)
 	user_disconnected.emit(user)
+	
+	main.get_gui().scene_tree_editor.clear_matching_colors(
+		user_color_to_selection_color(user.color)
+	)
 	
 	if user.was_ever_authenticated() and should_notify_user_connection():
 		var ip = user.get_address()
 		main.toaster.push_toast("User %s (%s) disconnected" % [user.name, ip])
+	
+	update_scene_colors()
 
-func _users_listed(users: Array[GDTUser]) -> void:
-	self.users = users
-	users_listed.emit(users)
+func _users_listed(new_users: Array[GDTUser]) -> void:
+	var self_id = multiplayer.get_unique_id()
+	
+	users = new_users
+	users_listed.emit(new_users)
+	
+	clear_avatars()
+	
+	for user in new_users:
+		if user.id == self_id: 
+			continue
+		
+		create_avatar_2d(user)
+		create_avatar_3d(user)
+		main.script_sync.create_user_caret(user)
+
+func broadcast_selection() -> void:
+	if not main:
+		return
+	
+	if not main.is_session_active():
+		return
+	
+	if main.client.is_active() and not main.client.is_fully_synced:
+		return
+	
+	var root = EditorInterface.get_edited_scene_root()
+	if not root: return
+	
+	var nodes = EditorInterface.get_selection().get_selected_nodes()
+	var paths = []
+	
+	for i in nodes:
+		var path = root.get_path_to(i)
+		
+		if path:
+			paths.append(path)
+	
+	receive_selection.rpc_id(0, paths, root.scene_file_path)
+	receive_current_scene.rpc_id(0, root.scene_file_path)
+	
+	var script_editor = EditorInterface.get_script_editor()
+	var current_script = script_editor.get_current_script()
+	
+	if script_editor.is_visible_in_tree() and current_script:
+		var line = main.gui.script_editor_mgr.get_current_line()
+		var col = main.gui.script_editor_mgr.get_current_column()
+		
+		receive_current_script.rpc_id(0, current_script.resource_path, line, col)
+	else:
+		receive_current_script.rpc_id(0, "")
+
+func update_scene_colors() -> void:
+	var tabs = main.get_gui().scene_editor_tabs
+	tabs.clear_colors()
+	
+	for user in users:
+		if not user.current_scene: continue
+		
+		tabs.set_scene_color(user.current_scene, user.color)
 
 func should_notify_user_connection() -> bool:
-	return GDTSettings.get_setting("notifications/users")
+	return main.get_settings().get_setting("notifications/users")
 
 func get_user_by_id(id: int) -> GDTUser:
 	for i in users:
@@ -164,6 +275,8 @@ func remove_avatars_of_user(user_id: int) -> void:
 	if avatar_3d: 
 		avatar_3d_markers.erase(avatar_3d)
 		avatar_3d.queue_free()
+	
+	main.script_sync.remove_user_caret(user_id)
 
 func clear_avatars() -> void:
 	for i in avatar_3d_markers:
@@ -176,9 +289,15 @@ func clear_avatars() -> void:
 
 	avatar_3d_markers.clear()
 	avatar_3d_markers.clear()
+	main.script_sync.clear_user_carets()
 
 func broadcast_avatars() -> void:
+	if not main: return
+	
 	if not main.is_session_active():
+		return
+		
+	if main.client.is_active() and not main.client.is_fully_synced:
 		return
 	
 	var viewport_3d = EditorInterface.get_editor_viewport_3d()
@@ -190,15 +309,14 @@ func broadcast_avatars() -> void:
 		if cam:
 			update_3d_avatar.rpc(cam.position, cam.rotation)
 		
-	if viewport_2d:
+	if viewport_2d and DisplayServer.window_is_focused():
 		var mouse_pos = viewport_2d.get_mouse_position()
 		update_2d_avatar.rpc(mouse_pos)
 
 @rpc("authority", "call_remote", "reliable")
-func create_avatar_3d(user_dict: Dictionary) -> GDTAvatar3D:
+func create_avatar_3d(user: GDTUser) -> GDTAvatar3D:
 	var avatar = avatar_3d_scene.instantiate()
-	var user = GDTUser.from_dict(user_dict)
-
+	
 	if not avatar:
 		push_error("Unable to create 3D avatar. Likely due to another instance of Godot holding the scene open")
 		return
@@ -212,9 +330,8 @@ func create_avatar_3d(user_dict: Dictionary) -> GDTAvatar3D:
 	return avatar
 
 @rpc("authority", "call_remote", "reliable")
-func create_avatar_2d(user_dict: Dictionary) -> GDTAvatar2D:
+func create_avatar_2d(user: GDTUser) -> GDTAvatar2D:
 	var avatar = avatar_2d_scene.instantiate()
-	var user = GDTUser.from_dict(user_dict)
 	
 	if not avatar:
 		push_error("Unable to create 2D avatar. Likely due to another instance of Godot holding the scene open")
@@ -228,7 +345,7 @@ func create_avatar_2d(user_dict: Dictionary) -> GDTAvatar2D:
 	
 	return avatar
 
-@rpc("any_peer", "unreliable_ordered")
+@rpc("any_peer", "unreliable_ordered", "call_remote", NetChannel.USER_STATE)
 func update_2d_avatar(position: Vector2) -> void:
 	if not main: return
 	
@@ -237,7 +354,7 @@ func update_2d_avatar(position: Vector2) -> void:
 	
 	marker.global_position = position
 
-@rpc("any_peer", "unreliable_ordered")
+@rpc("any_peer", "unreliable_ordered", "call_remote", NetChannel.USER_STATE)
 func update_3d_avatar(position: Vector3, rotation: Vector3) -> void:
 	if not main: return
 	if position == Vector3.ZERO and rotation == Vector3.ZERO: return
@@ -247,9 +364,74 @@ func update_3d_avatar(position: Vector3, rotation: Vector3) -> void:
 	
 	marker.receive_transform(position, rotation)
 
+func user_color_to_selection_color(color: Color) -> Color:
+	return Color(
+			color.r,
+			color.g,
+			color.b,
+			0.25
+		)
+
+@rpc("any_peer", "reliable", "call_remote", NetChannel.USER_STATE)
+func receive_selection(node_paths: Array, scene_path: String) -> void:
+	var id = multiplayer.get_remote_sender_id()
+	var user = get_user_by_id(id)
+	if not user: return
+	
+	var tree_editor = main.get_gui().scene_tree_editor
+	
+	var color = user_color_to_selection_color(user.color)
+	tree_editor.clear_matching_colors(color)
+	
+	var root = EditorInterface.get_edited_scene_root()
+	if not root: return
+	if not root.scene_file_path: return
+	
+	if not scene_path: return
+	if root.scene_file_path != scene_path: return
+	
+	for node_path in node_paths:
+		var tp = typeof(node_path)
+		
+		if tp not in [TYPE_STRING, TYPE_STRING_NAME, TYPE_NODE_PATH]:
+			printerr("Expected String for node path, got %s" % tp)
+			continue
+			
+		var item = tree_editor.get_tree_item_at_path(node_path)
+		if not item: continue
+		
+		item.set_custom_bg_color(0, color)
+
+@rpc("any_peer", "reliable", "call_remote", NetChannel.USER_STATE)
+func receive_current_scene(path: String) -> void:
+	var id = multiplayer.get_remote_sender_id()
+	var user = get_user_by_id(id)
+	if not user: return
+	
+	if user.current_scene != path:
+		user_scene_changed.emit(user, path)
+	
+	user.current_scene = path
+	update_scene_colors()
+
+@rpc("any_peer", "reliable", "call_remote", NetChannel.USER_STATE)
+func receive_current_script(path: String, line: int = 0, column: int = 0) -> void:
+	var id = multiplayer.get_remote_sender_id()
+	var user = get_user_by_id(id)
+	if not user: return
+	
+	if user.current_script != path:
+		user_script_changed.emit(user, path)
+	
+	user_script_position_changed.emit(user)
+	
+	user.current_script = path
+	user.current_script_line = line
+	user.current_script_column = column
+
 @rpc("authority", "call_remote", "reliable")
 func restart() -> void:
-	if not GDTSettings.get_setting("dev/restart_broadcast"):
+	if not main.get_settings().get_setting("dev/restart_broadcast"):
 		return
 
 	var id = multiplayer.get_remote_sender_id()
