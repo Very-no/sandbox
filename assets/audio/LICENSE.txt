@@ -1,5 +1,48 @@
 Audio Asset Attribution
 
+All fart sound effects are trimmed/normalized Ogg Vorbis conversions from the
+following free/open-license sources:
+
 - fart.ogg
   Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Fart.ogg
-  License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+  License: CC BY-SA 4.0
+
+- fart_02_human.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Human_fart.wav
+  License: CC BY-SA 4.0
+
+- fart_03_flatulence.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Flatulence.wav
+  License: CC BY-SA 3.0
+
+- fart_04_flatus.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Flatus.wav
+  License: CC BY-SA 3.0
+
+- fart_05_aimee.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Flatulence_d%27Aim%C3%A9e.ogg
+  License: CC BY-SA 4.0
+
+- fart_06_clement.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Flatulence_de_Cl%C3%A9ment.ogg
+  License: CC BY-SA 4.0
+
+- fart_07_jjzh.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Flatulences_03%C2%B02%C2%B0_JJZh.ogg
+  License: CC BY-SA 4.0
+
+- fart_08_gastric.ogg
+  Source: OpenGameArt ("Gastric Distress") — https://opengameart.org/content/gastric-distress
+  License: CC0 1.0 Universal (Public Domain)
+
+- fart_09_triple.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Menselijke_wind_drietraps.wav
+  License: CC BY-SA 4.0
+
+- fart_10_frt755.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Frt755_1.ogg
+  License: CC BY-SA 3.0
+
+- fart_11_wet_rumble.ogg
+  Source: Wikimedia Commons — https://commons.wikimedia.org/wiki/File:Wet_fart_tummy_rumbles.ogg
+  License: Public Domain
