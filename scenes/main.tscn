@@ -5,6 +5,7 @@
 [ext_resource type="Material" path="res://resources/poolrooms_water.tres" id="3_water_mat"]
 [ext_resource type="PackedScene" uid="uid://b412svxq8n4xa" path="res://assets/models/battleship/battleship.glb" id="4_battleship"]
 [ext_resource type="Script" path="res://scripts/water_volume.gd" id="5_water_volume"]
+[ext_resource type="Script" path="res://scripts/ship.gd" id="6_ship"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_poolrooms"]
 sky_top_color = Color(0.76, 0.88, 0.92, 1)
@@ -55,12 +56,23 @@ volumetric_fog_emission_energy = 0.14
 volumetric_fog_length = 48.0
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_water"]
-size = Vector2(400, 400)
+size = Vector2(2000, 2000)
 subdivide_width = 128
 subdivide_depth = 128
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_water"]
-size = Vector3(400, 200, 400)
+size = Vector3(2000, 200, 2000)
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_ship"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:rotation")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:driver_id")
+properties/2/spawn = true
+properties/2/replication_mode = 2
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_placeholder_tile"]
 albedo_color = Color(0.91, 0.94, 0.95, 1)
@@ -295,10 +307,14 @@ surface_material_override/0 = SubResource("StandardMaterial3D_placeholder_tile")
 
 [node name="Battleship" parent="." instance=ExtResource("4_battleship")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 0, -6)
+script = ExtResource("6_ship")
 
 [node name="SpawnPoint" type="Marker3D" parent="Battleship"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.8, -106)
 gizmo_extents = 2.0
+
+[node name="ShipSynchronizer" type="MultiplayerSynchronizer" parent="Battleship"]
+replication_config = SubResource("SceneReplicationConfig_ship")
 
 [node name="MenuCamera" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.906308, -0.422618, 0, 0.422618, 0.906308, 0, 4.5, 6.5)

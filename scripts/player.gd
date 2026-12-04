@@ -7,6 +7,11 @@ extends CharacterBody3D
 ## Let go and you float back up with your head above water. Tap Space at the
 ## surface to leap out onto a ledge.
 ##
+## Ships: look at a ship within range and press F to take the helm. The view
+## switches to a chase camera; W/S is throttle, A/D steers like a car, the
+## mouse orbits the camera, and F hands the helm back. You keep standing where
+## you were and ride along with the ship.
+##
 ## Multiplayer: the node is named after the owning peer id. Only the owner reads
 ## input and moves it; the MultiplayerSynchronizer sends its transform to others.
 
@@ -28,10 +33,16 @@ extends CharacterBody3D
 
 ## Chest height above the body origin; swimming starts when it goes under.
 const CHEST_HEIGHT := 1.1
+## How far away you can be looking at a ship and still take its helm.
+const INTERACT_RANGE := 60.0
 
 var _water_exit_timer := 0.0
+var _driving: Ship = null
 
 @onready var camera_pivot: Node3D = $CameraPivot
+@onready var camera: Camera3D = $CameraPivot/Camera3D
+@onready var hud: CanvasLayer = $HUD
+@onready var prompt: Label = $HUD/Prompt
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -47,14 +58,17 @@ func _ready() -> void:
 		$MeshInstance3D.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		return
 	$CameraPivot/Visor.hide()  # Only other players need to see which way we face.
-	$CameraPivot/Camera3D.make_current()
+	camera.make_current()
+	hud.show()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_multiplayer_authority():
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if _driving and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_driving.orbit_camera(event.relative)
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * mouse_sensitivity)
 		camera_pivot.rotate_x(-event.relative.y * mouse_sensitivity)
 		camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
@@ -67,6 +81,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
+	_update_ship_controls()
+	if _driving:
+		_walk(delta, false)  # Stand still on deck and ride along.
+		return
 	if _water_exit_timer > 0.0:
 		_water_exit_timer -= delta  # Mid-leap out of the water: normal physics.
 		_walk(delta)
@@ -78,13 +96,15 @@ func _physics_process(delta: float) -> void:
 	_walk(delta)
 
 
-func _walk(delta: float) -> void:
+func _walk(delta: float, use_input := true) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
-	elif Input.is_action_just_pressed("jump"):
+	elif use_input and Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
 
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
+	var input := Vector2.ZERO
+	if use_input:
+		input = Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	var direction := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized()
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
 	var target := direction * speed
@@ -123,6 +143,53 @@ func _swim(delta: float, surface: float) -> void:
 
 	velocity = velocity.lerp(target, clampf(swim_acceleration * delta, 0.0, 1.0))
 	move_and_slide()
+
+
+## Enter/leave the helm with F, send throttle and steering while driving, and
+## keep the camera and on-screen prompt in step with who the host says drives.
+func _update_ship_controls() -> void:
+	var my_id := multiplayer.get_unique_id()
+	var driving: Ship = null
+	for ship: Ship in get_tree().get_nodes_in_group("ship"):
+		if ship.driver_id == my_id:
+			driving = ship
+	if driving != _driving:
+		_driving = driving
+		if _driving:
+			_driving.activate_camera()
+		else:
+			camera.make_current()
+		$HUD/Crosshair.visible = _driving == null
+
+	if _driving:
+		prompt.text = "W/S  throttle    A/D  steer    Mouse  look around    F  leave the helm"
+		var throttle := Input.get_axis("move_backward", "move_forward")
+		var steer := Input.get_axis("move_right", "move_left")
+		_driving.set_drive_input.rpc_id(1, throttle, steer)
+		if Input.is_action_just_pressed("interact"):
+			_driving.request_leave.rpc_id(1)
+		return
+
+	var target := _ship_in_view()
+	if target == null:
+		prompt.text = ""
+	elif target.driver_id != 0:
+		prompt.text = "Someone else is driving"
+	else:
+		prompt.text = "Press F to drive"
+		if Input.is_action_just_pressed("interact"):
+			target.request_drive.rpc_id(1)
+
+
+## The ship under the crosshair within INTERACT_RANGE, or null.
+func _ship_in_view() -> Ship:
+	var from := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * INTERACT_RANGE)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit and hit.collider.has_meta("ship"):
+		return hit.collider.get_meta("ship") as Ship
+	return null
 
 
 ## Surface height of the water containing the point, or NAN if not in water.
