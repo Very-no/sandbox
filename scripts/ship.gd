@@ -58,11 +58,14 @@ const TURRET_SPECS := [
 @export var min_camera_zoom := 0.25
 @export var max_camera_zoom := 2.5
 
-## Helm doors (ship-local floor point, outward direction): the two watertight
-## doors on the platform under the bridge. Players take or leave the helm there.
+## Helm doors (ship-local floor point, outward direction, and whether the
+## model needs a door built there): the two watertight doors on the platform
+## under the bridge, and a hull door on the main deck at the after end of the
+## rear superstructure (starboard). Players take or leave the helm there.
 const HELM_DOORS := [
-	[Vector3(-2.45, 16.66, 4.25), Vector3(-1, 0, 0)],
-	[Vector3(2.45, 16.66, 4.25), Vector3(1, 0, 0)],
+	[Vector3(-2.45, 16.66, 4.25), Vector3(-1, 0, 0), false],
+	[Vector3(2.45, 16.66, 4.25), Vector3(1, 0, 0), false],
+	[Vector3(6.85, 5.49, -40.5), Vector3(0.8713, 0, -0.4907), true],
 ]
 ## How close (metres) a player's feet must be to a helm door to use it.
 const HELM_DOOR_REACH := 1.6
@@ -115,6 +118,8 @@ func _ready() -> void:
 		sign.modulate = Color(1.0, 0.85, 0.3)
 		sign.position = door[0] + door[1] * 0.3 + Vector3.UP * 2.1
 		add_child(sign)
+		if door[2]:
+			_build_hull_door(door[0], door[1])
 
 	_camera = Camera3D.new()
 	_camera.name = "ChaseCamera"
@@ -250,6 +255,69 @@ func set_drive_input(throttle: float, steer: float, aim: Vector3) -> void:
 		_throttle = clampf(throttle, -1.0, 1.0)
 		_steer = clampf(steer, -1.0, 1.0)
 		aim_point = aim
+
+
+## A watertight door set against the superstructure wall: frame, rounded-off
+## steel door, dogging levers and a handwheel. Visual only; the wall is behind it.
+func _build_hull_door(floor_point: Vector3, out: Vector3) -> void:
+	var door := Node3D.new()
+	door.name = "HullDoor"
+	add_child(door)
+	# Local axes: z out of the wall, x along it, y up.
+	var z := out.normalized()
+	var x := Vector3.UP.cross(z).normalized()
+	door.transform = Transform3D(Basis(x, Vector3.UP, z), floor_point)
+
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color(0.3, 0.32, 0.34)
+	frame_mat.metallic = 0.6
+	frame_mat.roughness = 0.6
+	var door_mat := StandardMaterial3D.new()
+	door_mat.albedo_color = Color(0.55, 0.57, 0.6)
+	door_mat.metallic = 0.5
+	door_mat.roughness = 0.5
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.12, 0.12, 0.13)
+	dark.metallic = 0.8
+	dark.roughness = 0.4
+
+	var width := 0.95
+	var height := 1.9
+	var sill := 0.25
+	# Frame around the opening, standing slightly proud of the wall.
+	_add_door_box(door, Vector3(0, sill + height + 0.08, 0.06), Vector3(width + 0.3, 0.16, 0.12), frame_mat)
+	_add_door_box(door, Vector3(0, sill * 0.5, 0.06), Vector3(width + 0.3, sill, 0.12), frame_mat)
+	for side: float in [-1.0, 1.0]:
+		_add_door_box(door, Vector3(side * (width * 0.5 + 0.075), sill + height * 0.5, 0.06), Vector3(0.15, height, 0.12), frame_mat)
+	# The door itself, with a raised panel for the rounded look.
+	_add_door_box(door, Vector3(0, sill + height * 0.5, 0.1), Vector3(width, height, 0.06), door_mat)
+	_add_door_box(door, Vector3(0, sill + height * 0.5, 0.14), Vector3(width - 0.2, height - 0.3, 0.03), door_mat)
+	# Hinges on one side, dogging levers on the other.
+	for y: float in [0.45, 1.75]:
+		_add_door_box(door, Vector3(-width * 0.5 + 0.02, sill + y, 0.15), Vector3(0.1, 0.18, 0.06), dark)
+	for y: float in [0.3, 1.0, 1.7]:
+		_add_door_box(door, Vector3(width * 0.5 - 0.1, sill + y, 0.17), Vector3(0.16, 0.04, 0.04), dark)
+	# Handwheel in the middle.
+	var wheel := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.13
+	torus.outer_radius = 0.16
+	wheel.mesh = torus
+	wheel.material_override = dark
+	wheel.position = Vector3(0, sill + 1.05, 0.2)
+	wheel.rotation.x = PI * 0.5
+	door.add_child(wheel)
+	_add_door_box(door, Vector3(0, sill + 1.05, 0.18), Vector3(0.05, 0.05, 0.06), dark)
+
+
+func _add_door_box(parent: Node3D, at: Vector3, size: Vector3, material: Material) -> void:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.material_override = material
+	mesh.position = at
+	parent.add_child(mesh)
 
 
 ## Index of the helm door whose floor point is within reach of `feet` (world
