@@ -10,6 +10,7 @@ extends Node3D
 const SILO_MODEL := preload("res://assets/models/missile_silo/missile_silo.glb")
 ## The silo model is in centimetres.
 const SILO_SCALE := 0.01
+const VOICELINE := preload("res://assets/audio/silo_voiceline_1.mp3")
 ## Height of the island's flat top above the node's origin (sea level).
 const GROUND_Y := 2.0
 ## The two halves of the silo hatch in the model, and which way each slides.
@@ -59,7 +60,9 @@ func _launch() -> void:
 	_launch_roar()
 	await get_tree().create_timer(DOOR_TIME).timeout
 	_fire_missile()
-	await get_tree().create_timer(30.0).timeout
+	await get_tree().create_timer(1.5).timeout
+	_play_voiceline()
+	await get_tree().create_timer(28.5).timeout
 	_move_doors(false)
 	_status_label.text = "RELOADING"
 	_status_label.modulate = Color(1, 0.8, 0.2)
@@ -76,6 +79,15 @@ func _fire_missile() -> void:
 	add_child(missile)
 	missile.global_position = to_global(Vector3(0, GROUND_Y - 5.5, 0))
 	_smoke_burst()
+
+
+## Voiceline 1, heard by everyone wherever they are, just after liftoff.
+func _play_voiceline() -> void:
+	var player := AudioStreamPlayer.new()
+	player.stream = VOICELINE
+	add_child(player)
+	player.play()
+	player.finished.connect(player.queue_free)
 
 
 func _pick_target() -> Node3D:

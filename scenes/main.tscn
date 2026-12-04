@@ -12,6 +12,7 @@
 [ext_resource type="PackedScene" path="res://scenes/enemy_squadron.tscn" id="9_enemy_squadron"]
 [ext_resource type="Script" path="res://scripts/missile_silo.gd" id="10_missile_silo"]
 [ext_resource type="PackedScene" path="res://scenes/karen_npc.tscn" id="11_karen"]
+[ext_resource type="Script" path="res://scripts/oil_field.gd" id="12_oil_field"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_poolrooms"]
 sky_top_color = Color(0.76, 0.88, 0.92, 1)
@@ -343,6 +344,10 @@ script = ExtResource("10_missile_silo")
 
 [node name="KarenNPC" parent="." instance=ExtResource("11_karen")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44.2, 5.8, -110.5)
+
+[node name="OilField" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -260, 0, -280)
+script = ExtResource("12_oil_field")
 
 [node name="ShipSynchronizer" type="MultiplayerSynchronizer" parent="Battleship"]
 replication_config = SubResource("SceneReplicationConfig_ship")
