@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/karen_npc.gd" id="1_script"]
+[ext_resource type="PackedScene" uid="uid://sj1bselmokb4" path="res://assets/models/karen/karen.glb" id="2_model"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_karen"]
+radius = 0.35
+height = 1.85
+
+[node name="KarenNPC" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="VisualPivot" type="Node3D" parent="."]
+
+[node name="Model" parent="VisualPivot" instance=ExtResource("2_model")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
+
+[node name="Body" type="AnimatableBody3D" parent="."]
+sync_to_physics = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.92, 0)
+shape = SubResource("CapsuleShape3D_karen")
+
+[node name="VoicePlayer" type="AudioStreamPlayer3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+volume_db = 3.0
+unit_size = 24.0
+max_distance = 160.0
