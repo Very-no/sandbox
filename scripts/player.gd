@@ -57,6 +57,8 @@ extends CharacterBody3D
 const CHEST_HEIGHT := 1.1
 ## How far away you can be looking at an aircraft and still get in.
 const INTERACT_RANGE := 60.0
+## How close you must be to press the missile silo's launch button.
+const LAUNCH_BUTTON_RANGE := 4.0
 ## How far in front of the rungs you hang while climbing.
 const LADDER_STANDOFF := 0.38
 
@@ -514,6 +516,17 @@ func _update_ship_controls() -> void:
 		prompt.text = "W/S  climb    Space  let go"
 		return
 
+	var button := _looked_at_in_group("launch_button", LAUNCH_BUTTON_RANGE)
+	if button != null:
+		var silo: MissileSilo = button.get_meta("silo")
+		if silo.is_busy():
+			prompt.text = "Missile silo reloading"
+		else:
+			prompt.text = "Press F to LAUNCH THE MISSILE"
+			if Input.is_action_just_pressed("interact"):
+				silo.request_launch.rpc_id(1)
+		return
+
 	for ship: Ship in get_tree().get_nodes_in_group("ship"):
 		var door := ship.helm_door_near(global_position)
 		if door < 0:
@@ -531,11 +544,16 @@ func _update_ship_controls() -> void:
 
 ## The aircraft under the crosshair within INTERACT_RANGE, or null.
 func _aircraft_in_view() -> Node:
+	return _looked_at_in_group("aircraft", maxf(INTERACT_RANGE, 10.0))
+
+
+## Whatever is under the crosshair within `reach`, if it's in `group`; else null.
+func _looked_at_in_group(group: String, reach: float) -> Node:
 	var from := camera.global_position
-	var query := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * maxf(INTERACT_RANGE, 10.0))
+	var query := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * reach)
 	query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit and hit.collider.is_in_group("aircraft"):
+	if hit and hit.collider.is_in_group(group):
 		return hit.collider
 	return null
 
