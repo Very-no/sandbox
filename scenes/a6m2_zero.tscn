@@ -19,18 +19,57 @@ properties/0/replication_mode = 1
 properties/1/path = NodePath(".:rotation")
 properties/1/spawn = true
 properties/1/replication_mode = 1
-properties/2/path = NodePath(".:pilot_id")
+properties/2/path = NodePath(".:throttle")
 properties/2/spawn = true
-properties/2/replication_mode = 2
-properties/3/path = NodePath(".:throttle")
+properties/2/replication_mode = 1
+properties/3/path = NodePath(".:gear_deployed")
 properties/3/spawn = true
 properties/3/replication_mode = 1
-properties/4/path = NodePath(".:gear_deployed")
+properties/4/path = NodePath(".:air_speed")
 properties/4/spawn = true
 properties/4/replication_mode = 1
-properties/5/path = NodePath(".:air_speed")
-properties/5/spawn = true
-properties/5/replication_mode = 1
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_health"]
+properties/0/path = NodePath(".:pilot_id")
+properties/0/spawn = true
+properties/0/replication_mode = 2
+properties/1/path = NodePath(".:health")
+properties/1/spawn = true
+properties/1/replication_mode = 2
+properties/2/path = NodePath(".:is_destroyed")
+properties/2/spawn = true
+properties/2/replication_mode = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.04, 0.07, 0.1, 0.72)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.15)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hp_bg"]
+bg_color = Color(0.08, 0.1, 0.14, 0.85)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.2)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hp_fill"]
+bg_color = Color(0.35, 1, 0.45, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
 
 [node name="A6M2Zero" type="CharacterBody3D"]
 floor_max_angle = 0.523599
@@ -72,7 +111,20 @@ omni_range = 14.0
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="."]
 replication_config = SubResource("SceneReplicationConfig_zero")
 
+[node name="HealthSynchronizer" type="MultiplayerSynchronizer" parent="."]
+replication_config = SubResource("SceneReplicationConfig_health")
+
 [node name="FlightHUD" type="CanvasLayer" parent="."]
+
+[node name="DamageFlash" type="ColorRect" parent="FlightHUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 0.15, 0.1, 0)
 
 [node name="PromptLabel" type="Label" parent="FlightHUD"]
 visible = false
@@ -95,20 +147,51 @@ horizontal_alignment = 1
 visible = false
 offset_left = 20.0
 offset_top = 20.0
-offset_right = 460.0
-offset_bottom = 86.0
+offset_right = 440.0
+offset_bottom = 128.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
 
 [node name="Margin" type="MarginContainer" parent="FlightHUD/TelemetryPanel"]
 layout_mode = 2
 theme_override_constants/margin_left = 14
 theme_override_constants/margin_top = 10
 theme_override_constants/margin_right = 14
-theme_override_constants/margin_bottom = 10
+theme_override_constants/margin_bottom = 12
 
-[node name="TelemetryLabel" type="Label" parent="FlightHUD/TelemetryPanel/Margin"]
+[node name="VBox" type="VBoxContainer" parent="FlightHUD/TelemetryPanel/Margin"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_constants/separation = 8
+
+[node name="TelemetryLabel" type="Label" parent="FlightHUD/TelemetryPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 16
 text = "A6M2 ZERO"
+
+[node name="HealthRow" type="HBoxContainer" parent="FlightHUD/TelemetryPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HealthBar" type="ProgressBar" parent="FlightHUD/TelemetryPanel/Margin/VBox/HealthRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_styles/background = SubResource("StyleBoxFlat_hp_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_hp_fill")
+max_value = 100.0
+value = 100.0
+show_percentage = false
+
+[node name="HealthLabel" type="Label" parent="FlightHUD/TelemetryPanel/Margin/VBox/HealthRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(92, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "100 / 100"
+horizontal_alignment = 2
 
 [node name="ControlsLabel" type="Label" parent="FlightHUD"]
 visible = false
